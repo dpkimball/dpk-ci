@@ -1,0 +1,26 @@
+[project]
+name = "dagster-base"
+version = "0.0.0"
+description = "Base dependencies for Dagster services (no private packages)"
+requires-python = ">=3.10,<3.11"
+
+dependencies = [
+    # Core Dagster dependencies
+    "dagster>=1.5.0",
+    "dagster-webserver>=1.5.0",
+    "dagster-daemon>=1.5.0",
+    "dagster-postgres>=1.5.0",
+    "dagster-docker>=0.22.0",
+    "dagster-graphql>=1.5.0",
+    # Database
+    "psycopg2-binary>=2.9.0",
+    # Core Python libraries
+    "pydantic>=2.0.0",
+    "python-dotenv>=1.0.0"
+]
+# Note: keepsake-services and other private packages are NOT included
+# They are installed in app images that use this base
+
+[tool.uv]
+dev-dependencies = []
+
