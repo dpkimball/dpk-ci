@@ -5,13 +5,12 @@ description = "Base dependencies for Dagster services (no private packages)"
 requires-python = ">=3.10,<3.11"
 
 dependencies = [
-    # Core Dagster dependencies
-    "dagster>=1.5.0",
-    "dagster-webserver>=1.5.0",
-    "dagster-daemon>=1.5.0",
-    "dagster-postgres>=1.5.0",
-    "dagster-docker>=0.22.0",
-    "dagster-graphql>=1.5.0",
+    # Core Dagster dependencies (matching story-runner usage)
+    "dagster",
+    "dagster-webserver",
+    "dagster-postgres",
+    "dagster-docker",
+    "dagster-graphql",
     # Database
     "psycopg2-binary>=2.9.0",
     # Core Python libraries
@@ -23,4 +22,3 @@ dependencies = [
 
 [tool.uv]
 dev-dependencies = []
-
