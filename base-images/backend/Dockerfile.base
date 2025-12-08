@@ -1,0 +1,58 @@
+# Base image: Contains all Python dependencies but no code
+# This image is rebuilt only when pyproject.toml changes, not on code changes
+# This significantly speeds up CI/CD builds
+# 
+# Usage: Build and push to GHCR, then use as BASE_IMAGE in Dockerfile
+#   docker build -f Dockerfile.base -t ghcr.io/dpkimball/keepsake-backend-base:latest .
+#   docker push ghcr.io/dpkimball/keepsake-backend-base:latest
+
+FROM python:3.10
+
+# Install required system dependencies for Mediapipe & OpenCV
+RUN apt-get update && apt-get install -y \
+    libgl1-mesa-dri \
+    libglib2.0-0 \
+    libgtk2.0-dev \
+    libgstreamer1.0-0 \
+    python3-opencv \
+    && rm -rf /var/lib/apt/lists/*
+
+# Ensure unbuffered output
+ENV PYTHONUNBUFFERED=1
+
+WORKDIR /app/
+
+# Install uv using pip
+RUN pip install uv
+
+# Place executables in the environment at the front of the path
+ENV PATH="/app/.venv/bin:$PATH"
+
+# Compile bytecode
+ENV UV_COMPILE_BYTECODE=1
+
+# uv Cache
+ENV UV_LINK_MODE=copy
+
+# Accept build arguments for PyPI access (can be overridden at build time)
+ARG UV_INDEX_URL
+ARG UV_EXTRA_INDEX_URL
+
+# Set environment variables for PyPI access
+ENV UV_INDEX_URL=${UV_INDEX_URL}
+ENV UV_EXTRA_INDEX_URL=${UV_EXTRA_INDEX_URL}
+
+# Copy only dependency files (triggers rebuild only when dependencies change)
+# Note: In CI/CD, pyproject.toml is copied from keepsake repo before building
+COPY pyproject.toml /app/
+
+# Install dependencies only (no project code)
+# This creates the virtual environment with all dependencies
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --no-install-project --frozen
+
+ENV PYTHONPATH=/app
+
+# This base image contains all dependencies but no application code
+# The actual Dockerfile will copy code and sync the project on top of this
+

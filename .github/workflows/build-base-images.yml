@@ -1,0 +1,168 @@
+name: Build and Push Base Images
+
+# This workflow builds and pushes base images (dependencies only, no code)
+# Base images are rebuilt only when dependency files change (pyproject.toml, package.json)
+# This significantly speeds up regular builds since dependencies don't change often
+#
+# Trigger manually or on dependency file changes
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'base-images/backend/Dockerfile.base'
+      - 'base-images/frontend/Dockerfile.base'
+      - '.github/workflows/build-base-images.yml'
+  schedule:
+    # Rebuild base images weekly to pick up security updates
+    - cron: '0 0 * * 0'
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_REPO_BACKEND_BASE: ghcr.io/${{ github.repository_owner }}/keepsake-backend-base
+  IMAGE_REPO_FRONTEND_BASE: ghcr.io/${{ github.repository_owner }}/keepsake-frontend-base
+
+concurrency:
+  group: build-base-images
+  cancel-in-progress: false  # Don't cancel - we want to ensure base images are built
+
+jobs:
+  build-backend-base:
+    runs-on: self-hosted
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout keepsake-images repo
+        uses: actions/checkout@v5
+        with:
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+      - name: Checkout keepsake repo (for dependency files)
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/keepsake
+          path: keepsake
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Configure QA PyPI
+        env:
+          QA_URL:  ${{ secrets.PRIVATE_PYPI_URL }}
+          QA_USER: ${{ secrets.PRIVATE_PYPI_USERNAME }}
+          QA_PASS: ${{ secrets.PRIVATE_PYPI_PASSWORD }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BASE_URL="${QA_URL:-http://192.168.86.23:30080/simple/}"
+          if [[ -n "${QA_USER:-}" ]]; then echo "::add-mask::${QA_USER}"; fi
+          if [[ -n "${QA_PASS:-}" ]]; then echo "::add-mask::${QA_PASS}"; fi
+
+          if [[ -n "${QA_USER:-}" && -n "${QA_PASS:-}" ]]; then
+            proto="${BASE_URL%%://*}"; rest="${BASE_URL#*://}"
+            AUTHED="${proto}://${QA_USER}:${QA_PASS}@${rest}"
+            echo "UV_INDEX_URL=${AUTHED}"  >> "$GITHUB_ENV"
+            echo "PIP_INDEX_URL=${AUTHED}" >> "$GITHUB_ENV"
+            if [[ "${proto}" == "http" ]]; then
+              hostport="${rest%%/*}"
+              echo "PIP_TRUSTED_HOST=${hostport}" >> "$GITHUB_ENV"
+            fi
+          else
+            echo "UV_INDEX_URL=${BASE_URL}"  >> "$GITHUB_ENV"
+            echo "PIP_INDEX_URL=${BASE_URL}" >> "$GITHUB_ENV"
+            if [[ "${BASE_URL}" =~ ^http:// ]]; then
+              hostport="$(echo "${BASE_URL#*://}" | cut -d/ -f1)"
+              echo "PIP_TRUSTED_HOST=${hostport}" >> "$GITHUB_ENV"
+            fi
+          fi
+
+          echo "UV_EXTRA_INDEX_URL=https://pypi.org/simple"  >> "$GITHUB_ENV"
+          echo "PIP_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Copy dependency files for backend
+        run: |
+          cp keepsake/backend/pyproject.toml base-images/backend/
+
+      - name: Build and push backend base image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./base-images/backend
+          file: ./base-images/backend/Dockerfile.base
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE_REPO_BACKEND_BASE }}:latest
+            ${{ env.IMAGE_REPO_BACKEND_BASE }}:sha-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+          sbom: false
+          build-args: |
+            UV_INDEX_URL=${{ env.UV_INDEX_URL }}
+            UV_EXTRA_INDEX_URL=${{ env.UV_EXTRA_INDEX_URL }}
+
+  build-frontend-base:
+    runs-on: self-hosted
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout keepsake-images repo
+        uses: actions/checkout@v5
+        with:
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+      - name: Checkout keepsake repo (for dependency files)
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/keepsake
+          path: keepsake
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Copy dependency files for frontend
+        run: |
+          cp keepsake/frontend/package.json base-images/frontend/
+          cp keepsake/frontend/package-lock.json base-images/frontend/ 2>/dev/null || true
+
+      - name: Build and push frontend base image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./base-images/frontend
+          file: ./base-images/frontend/Dockerfile.base
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE_REPO_FRONTEND_BASE }}:latest
+            ${{ env.IMAGE_REPO_FRONTEND_BASE }}:sha-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+          sbom: false
+
