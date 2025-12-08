@@ -1,42 +1,78 @@
-# Keepsake Base Images
+# Keepsake Base Images & Reusable Workflows
 
-This repository contains Docker base images and CI/CD workflows for building and managing base images used across the Keepsake project.
+This repository is the **central source of truth** for:
+1. **Base Docker images** used across all Keepsake services
+2. **Reusable GitHub Actions workflows** for consistent CI/CD across all repos
 
 ## Purpose
 
+### Base Images
 Base images contain all dependencies (Python packages, Node.js packages, system libraries) but no application code. This allows for:
 - **Faster builds**: Dependencies are cached and only rebuilt when dependency files change
-- **Shared images**: Multiple services (keepsake-backend, keepsake-brain) can use the same base image
+- **Shared images**: Multiple services can use the same base image
 - **Independent versioning**: Base images are versioned separately from application code
+
+### Reusable Workflows
+Standardized GitHub Actions workflows that all Keepsake repos can use via `workflow_call`:
+- **Docker workflows**: Build and push images
+- **Python package workflows**: Build, test, lint, and publish Python libraries
+- **Utility workflows**: Setup Python, configure PyPI, etc.
 
 ## Structure
 
 ```
 .
-├── .github/workflows/          # CI/CD workflows for building base images
-├── base-images/                 # Base image Dockerfiles
-│   ├── backend/                # Python backend base image
-│   └── frontend/               # Node.js frontend base image
-└── scripts/                    # Utility scripts
+├── .github/workflows/
+│   ├── build-base-images.yml    # Builds and pushes base images
+│   └── reusable/                 # Reusable workflows for all repos
+│       ├── build-image.yml
+│       ├── push-image.yml
+│       ├── build-python-package.yml
+│       ├── publish-python-package.yml
+│       └── ...
+├── base-images/                  # Base image Dockerfiles
+│   ├── fastapi/                  # FastAPI services base image
+│   ├── dagster/                  # Dagster services base image
+│   └── frontend/                 # Frontend base image
+└── docs/                         # Documentation
 ```
 
 ## Base Images
 
-### Backend Base Image (`keepsake-backend-base`)
+### FastAPI Base Image (`keepsake-fastapi`)
 
-**Location**: `base-images/backend/Dockerfile.base`
+**Location**: `base-images/fastapi/Dockerfile.base`
 
 Contains:
 - Python 3.10
 - System dependencies (Mediapipe, OpenCV, etc.)
 - `uv` package manager
-- All Python dependencies from `pyproject.toml` (but no application code)
+- All public Python dependencies (FastAPI, Uvicorn, etc.)
+- **No private PyPI dependencies** (keepsake-services installed in app images)
 
 **Used by**:
-- `keepsake-backend`
-- `keepsake-brain`
+- `keepsake` (main backend)
+- `dpk-dashboard` (dashboard backend)
+- `keepsake-brain` (LangGraph + FastAPI)
 
-**Registry**: `ghcr.io/dpkimball/keepsake-backend-base:latest`
+**Registry**: `ghcr.io/dpkimball/keepsake-fastapi:latest`
+
+### Dagster Base Image (`keepsake-dagster`)
+
+**Location**: `base-images/dagster/Dockerfile.base`
+
+Contains:
+- Python 3.10
+- System dependencies
+- `uv` package manager
+- All public Dagster dependencies (dagster, dagster-webserver, dagster-daemon, etc.)
+- **No private PyPI dependencies**
+
+**Used by**:
+- `story-runner` (all Dagster jobs: text-decipher, image-decipher, audio-decipher, video-decipher, story-maker)
+- Future Dagster services (image-ai, audio-ai, video-ai, text-ai)
+
+**Registry**: `ghcr.io/dpkimball/keepsake-dagster:latest`
 
 ### Frontend Base Image (`keepsake-frontend-base`)
 
@@ -61,25 +97,50 @@ Contains:
 **Triggers**:
 - Manual (`workflow_dispatch`)
 - When dependency files change:
-  - `base-images/backend/Dockerfile.base` or `pyproject.toml` (backend)
+  - `base-images/fastapi/Dockerfile.base` or `pyproject.toml` (FastAPI)
+  - `base-images/dagster/Dockerfile.base` (Dagster)
   - `base-images/frontend/Dockerfile.base` or `package.json` (frontend)
 - Weekly schedule (Sundays at midnight) for security updates
 
 **Actions**:
-- Builds base images for backend and frontend
+- Builds base images for FastAPI, Dagster, and frontend
 - Pushes to GHCR with tags: `latest` and `sha-{commit-sha}`
+- Uses GitHub-hosted runners (`ubuntu-latest`) - no private PyPI needed
 - Uses GitHub Actions cache for faster builds
 
 ## Usage in Application Repos
 
+### Using Base Images
+
 Application Dockerfiles reference base images from GHCR:
 
 ```dockerfile
-# In keepsake/backend/Dockerfile
-ARG BASE_IMAGE=ghcr.io/dpkimball/keepsake-backend-base:latest
+# In keepsake/backend/Dockerfile (FastAPI service)
+ARG BASE_IMAGE=ghcr.io/dpkimball/keepsake-fastapi:latest
+FROM ${BASE_IMAGE} AS base-stage
+# ... rest of Dockerfile
+
+# In story-runner/dagster/Dockerfile (Dagster service)
+ARG BASE_IMAGE=ghcr.io/dpkimball/keepsake-dagster:latest
 FROM ${BASE_IMAGE} AS base-stage
 # ... rest of Dockerfile
 ```
+
+### Using Reusable Workflows
+
+All Keepsake repos can use reusable workflows via `workflow_call`:
+
+```yaml
+jobs:
+  build:
+    uses: dpkimball/keepsake-images/.github/workflows/reusable/build-image.yml@master
+    with:
+      image_name: my-service
+      base_image: ghcr.io/dpkimball/keepsake-fastapi:latest
+    secrets: inherit
+```
+
+See `docs/reusable-workflows.md` for complete documentation.
 
 ## Rebuilding Base Images
 
@@ -96,13 +157,22 @@ To manually rebuild:
 ## Versioning
 
 Base images are tagged with:
-- `latest`: Most recent build
-- `sha-{commit-sha}`: Specific commit version
+- `latest`: Most recent build (always updated)
+- `sha-{commit-sha}`: Specific commit version for reproducibility
 
-Application repos should pin to specific SHA tags for production use.
+**Application repos should reference `:latest`** to always get the most recent dependencies.
+
+## Documentation
+
+- **`docs/requirements-gathering.md`**: Complete requirements and architecture documentation
+- **`docs/reusable-workflows.md`**: Documentation for all reusable workflows
+- **`docs/m.mmd`**: Mermaid diagram showing the architecture
 
 ## Secrets Required
 
+Base image builds don't require secrets (use GitHub-hosted runners).
+
+Reusable workflows that need private PyPI access require:
 - `PRIVATE_PYPI_URL`: URL for private PyPI server
 - `PRIVATE_PYPI_USERNAME`: Username for private PyPI
 - `PRIVATE_PYPI_PASSWORD`: Password for private PyPI
