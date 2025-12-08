@@ -47,12 +47,13 @@ jobs:
             exit 1
           fi
           echo "✅ Using base pyproject.toml from repository"
-          echo "Verifying keepsake-services is not included:"
-          if grep -qi "keepsake-services" base-images/fastapi/pyproject.toml; then
-            echo "⚠️  Warning: keepsake-services found in base pyproject.toml"
+          echo "Verifying keepsake-services is not included in dependencies:"
+          # Check only in dependencies section, excluding comments
+          if grep -E "^\s*[\"']keepsake-services" base-images/fastapi/pyproject.toml; then
+            echo "⚠️  Warning: keepsake-services found in dependencies"
             exit 1
           else
-            echo "✅ keepsake-services correctly excluded"
+            echo "✅ keepsake-services correctly excluded from dependencies"
           fi
 
       - name: Set up Buildx
