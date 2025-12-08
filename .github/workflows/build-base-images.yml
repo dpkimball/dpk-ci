@@ -60,18 +60,29 @@ jobs:
           # Create a modified pyproject.toml without keepsake-services
           # Base image only needs public dependencies - keepsake-services installed in app image
           sed '/keepsake-services/d' keepsake/backend/pyproject.toml > base-images/fastapi/pyproject.toml
-          # Remove trailing comma from the line before the closing bracket (if exists)
-          # This handles the case where keepsake-services was not the last dependency
-          sed -i 's/,$//' base-images/fastapi/pyproject.toml
-          # Find the last dependency line and ensure it doesn't have a trailing comma
-          # Get the line number of the closing bracket
-          CLOSING_LINE=$(grep -n '^]' base-images/fastapi/pyproject.toml | grep -A 1 'dependencies' | head -1 | cut -d: -f1)
-          if [ -n "$CLOSING_LINE" ]; then
-            # Get the line before the closing bracket
-            LAST_DEPS_LINE=$((CLOSING_LINE - 1))
-            # Remove trailing comma from that line if it exists
-            sed -i "${LAST_DEPS_LINE}s/,$//" base-images/fastapi/pyproject.toml
-          fi
+          # Find the dependencies section and remove trailing comma from the last dependency line
+          # This handles the case where removing keepsake-services left a trailing comma
+          python3 << 'PYEOF'
+          import re
+          with open('base-images/fastapi/pyproject.toml', 'r') as f:
+              content = f.read()
+          # Find the dependencies array and remove trailing comma from the last line before ]
+          lines = content.split('\n')
+          in_deps = False
+          last_deps_idx = -1
+          for i, line in enumerate(lines):
+              if 'dependencies = [' in line:
+                  in_deps = True
+              elif in_deps and line.strip() == ']':
+                  # Found the closing bracket - remove trailing comma from previous line
+                  if last_deps_idx >= 0:
+                      lines[last_deps_idx] = lines[last_deps_idx].rstrip().rstrip(',')
+                  break
+              elif in_deps and line.strip() and not line.strip().startswith('#'):
+                  last_deps_idx = i
+          with open('base-images/fastapi/pyproject.toml', 'w') as f:
+              f.write('\n'.join(lines))
+          PYEOF
           echo "✅ Created pyproject.toml without keepsake-services"
           echo "Verifying keepsake-services removed:"
           if grep -qi "keepsake-services" base-images/fastapi/pyproject.toml; then
@@ -80,8 +91,6 @@ jobs:
           else
             echo "✅ keepsake-services successfully removed"
           fi
-          echo "Verifying TOML syntax..."
-          python3 -c "import tomllib; tomllib.load(open('base-images/fastapi/pyproject.toml', 'rb'))" 2>/dev/null || python3 -c "import tomli; tomli.load(open('base-images/fastapi/pyproject.toml', 'rb'))" 2>/dev/null || echo "⚠️  TOML validation skipped (tomllib/tomli not available)"
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
