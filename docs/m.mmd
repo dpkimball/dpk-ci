@@ -1,0 +1,66 @@
+flowchart TB
+  %% Runners
+  GHHosted["GitHub-hosted runners\n(no secrets, no private PyPI)"]
+  SelfHosted["Self-hosted runners\n(private PyPI, Docker cache)"]
+
+  %% FastAPI stack
+  subgraph FastAPI["FastAPI Image Stack"]
+    FBase["keepsake-fastapi\n(Layer 1: Base Image)\n\n- Python 3.10\n- uv\n- OS deps\n- Public FastAPI deps\n- No app code\n- No private PyPI"]
+    FApp["keepsake-fastapi-backend\n(Layer 2: App Image)\n\n- Inherits base\n- App source\n- Private deps (keepsake-services, etc.)\n- Runtime entrypoint"]
+    FTest["keepsake-fastapi-backend-test\n(Layer 3: Test Image)\n\n- Inherits app image\n- pytest / pytest-cov\n- Test-only tools & resources"]
+    FBase --> FApp --> FTest
+  end
+
+  %% Dagster stack
+  subgraph Dagster["Dagster Image Stack"]
+    DBase["keepsake-dagster\n(Layer 1: Base Image)\n\n- Python 3.10\n- uv\n- OS deps\n- Public Dagster deps\n- No app code\n- No private PyPI"]
+    DApp["keepsake-dagster-app\n(Layer 2: App Image)\n\n- Inherits base\n- Dagster project code\n- Private deps (internal wheels)\n- Dagster entrypoint"]
+    DTest["keepsake-dagster-test\n(Layer 3: Test Image)\n\n- Inherits app image\n- pytest / dagster-test deps\n- Test-only tools"]
+    DBase --> DApp --> DTest
+  end
+
+  %% GHCR registry
+  subgraph GHCR["GitHub Container Registry"]
+    FBaseReg["keepsake-fastapi tags\n(latest, sha-*, pyproject-sha256-*)"]
+    DBaseReg["keepsake-dagster tags\n(latest, sha-*, requirements-sha256-*)"]
+    FAppReg["keepsake-fastapi-backend\n(app image tags)"]
+    DAppReg["keepsake-dagster-app\n(app image tags)"]
+    FTestReg["keepsake-fastapi-backend-test\n(test image tags)"]
+    DTestReg["keepsake-dagster-test\n(test image tags)"]
+  end
+
+  %% Build flows
+  GHHosted -->|build & push| FBase
+  GHHosted -->|build & push| DBase
+
+  FBase -->|publish| FBaseReg
+  DBase -->|publish| DBaseReg
+
+  SelfHosted -->|build & push| FApp
+  SelfHosted -->|build & push| DApp
+  SelfHosted -->|build & push| FTest
+  SelfHosted -->|build & push| DTest
+
+  FApp -->|publish| FAppReg
+  DApp -->|publish| DAppReg
+  FTest -->|publish| FTestReg
+  DTest -->|publish| DTestReg
+
+  %% Consumers
+  subgraph Apps["Keepsake Ecosystem Repos"]
+    KFastAPI["FastAPI repos\n(keepsake, dpk-dashboard,\nkeepsake-brain)"]
+    KStoryRunner["Story-Runner Dagster Jobs\n(text-decipher, image-decipher,\naudio-decipher, video-decipher,\nstory-maker, webserver, daemon)"]
+    KFutureDagster["Future Dagster repos\n(image-ai, audio-ai, video-ai, text-ai)"]
+  end
+
+  KFastAPI -->|"build FROM keepsake-fastapi:latest"| FBaseReg
+  KFastAPI -->|"add code + private deps"| FAppReg
+  KFastAPI --> FTestReg
+
+  KStoryRunner -->|"build FROM keepsake-dagster:latest"| DBaseReg
+  KStoryRunner -->|"add Dagster job code + private deps"| DAppReg
+  KStoryRunner --> DTestReg
+
+  KFutureDagster -->|"build FROM keepsake-dagster:latest"| DBaseReg
+  KFutureDagster -->|"add Dagster code + private deps"| DAppReg
+  KFutureDagster --> DTestReg

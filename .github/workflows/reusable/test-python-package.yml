@@ -1,0 +1,147 @@
+name: Test Python Package (Reusable)
+
+# Reusable workflow for running tests on Python packages
+# This workflow sets up the environment and runs pytest
+
+on:
+  workflow_call:
+    inputs:
+      # Package configuration
+      package_name:
+        description: 'Name of the package (e.g., keepsake-services, dpk-client)'
+        required: true
+        type: string
+      
+      # Python configuration
+      python_version:
+        description: 'Python version (default: 3.10)'
+        required: false
+        type: string
+        default: '3.10'
+      
+      # PyPI configuration (for dependencies)
+      pypi_url:
+        description: 'Private PyPI URL (if needed for dependencies)'
+        required: false
+        type: string
+      pypi_username:
+        description: 'Private PyPI username (if needed)'
+        required: false
+        type: string
+      pypi_password:
+        description: 'Private PyPI password (if needed)'
+        required: false
+        type: string
+      
+      # Test configuration
+      test_command:
+        description: 'Test command to run (default: pytest)'
+        required: false
+        type: string
+        default: 'pytest'
+      test_args:
+        description: 'Additional test arguments'
+        required: false
+        type: string
+        default: ''
+      coverage:
+        description: 'Generate coverage report (default: false)'
+        required: false
+        type: boolean
+        default: false
+      
+      # Runner configuration
+      runner:
+        description: 'Runner type (self-hosted or ubuntu-latest)'
+        required: false
+        type: string
+        default: 'self-hosted'
+      
+      # Outputs
+    outputs:
+      test_result:
+        description: 'Test result (success or failure)'
+        value: ${{ jobs.test.outputs.result }}
+      coverage_path:
+        description: 'Path to coverage report (if generated)'
+        value: ${{ jobs.test.outputs.coverage_path }}
+
+jobs:
+  test:
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Configure PyPI (if needed)
+        if: inputs.pypi_url != ''
+        run: |
+          set -euo pipefail
+          if [ -n "${{ inputs.pypi_username }}" ] && [ -n "${{ inputs.pypi_password }}" ]; then
+            PYPI_URL="${{ inputs.pypi_url }}"
+            PYPI_URL="${PYPI_URL#http://}"
+            PYPI_URL="${PYPI_URL#https://}"
+            PYPI_URL="http://${{ inputs.pypi_username }}:${{ inputs.pypi_password }}@${PYPI_URL}"
+            export UV_INDEX_URL="$PYPI_URL"
+            export UV_EXTRA_INDEX_URL="https://pypi.org/simple"
+            echo "UV_INDEX_URL=$PYPI_URL" >> $GITHUB_ENV
+            echo "UV_EXTRA_INDEX_URL=https://pypi.org/simple" >> $GITHUB_ENV
+          else
+            export UV_INDEX_URL="${{ inputs.pypi_url }}"
+            echo "UV_INDEX_URL=${{ inputs.pypi_url }}" >> $GITHUB_ENV
+          fi
+
+      - name: Install dependencies
+        run: |
+          uv sync --dev
+
+      - name: Run tests
+        id: test
+        run: |
+          set -euo pipefail
+          
+          TEST_CMD="uv run ${{ inputs.test_command }}"
+          
+          if [ "${{ inputs.coverage }}" = "true" ]; then
+            TEST_CMD="$TEST_CMD --cov=${{ inputs.package_name }} --cov-report=xml --cov-report=term-missing"
+          fi
+          
+          if [ -n "${{ inputs.test_args }}" ]; then
+            TEST_CMD="$TEST_CMD ${{ inputs.test_args }}"
+          fi
+          
+          echo "🧪 Running tests: $TEST_CMD"
+          $TEST_CMD || {
+            echo "result=failure" >> $GITHUB_OUTPUT
+            exit 1
+          }
+          
+          echo "result=success" >> $GITHUB_OUTPUT
+          
+          if [ "${{ inputs.coverage }}" = "true" ]; then
+            echo "coverage_path=coverage.xml" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Upload coverage
+        if: inputs.coverage && steps.test.outputs.coverage_path != ''
+        uses: codecov/codecov-action@v4
+        with:
+          file: ${{ steps.test.outputs.coverage_path }}
+          flags: unittests
+          name: codecov-${{ inputs.package_name }}
+          fail_ci_if_error: false
+

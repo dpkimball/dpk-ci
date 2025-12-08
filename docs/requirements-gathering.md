@@ -1,169 +1,328 @@
-# Base Images Requirements Gathering
+# Base Images Requirements Gathering (Updated for 3‑Layer Architecture)
 
 ## Purpose
-This document captures requirements and decisions for the base image infrastructure to ensure we build the right solution.
+This document defines the base‑image strategy and shared GitHub workflow model for the **entire Keepsake ecosystem**. This repository (`keepsake-images`) serves two critical functions:
 
-## Questions to Answer
+1. **Central source of truth for ALL base images** across all Keepsake services
+2. **Central repository for reusable GitHub Actions workflows** that all repos can use via `workflow_call`
 
-### 1. Base Image Scope
+This replaces earlier assumptions and now reflects the standardized **3‑layer build architecture** used across FastAPI, Dagster (including all story-runner jobs), and future Python services. The goal is to dramatically speed up development and QA builds by publishing reusable base images to GHCR, while also standardizing CI/CD workflows across all repos to reduce duplication and ensure consistency.
 
-**Question**: What should be included in base images?
+---
 
-**Current Understanding**:
-- Backend base: Python dependencies (excluding `keepsake-services`)
-- Frontend base: Node.js dependencies + Playwright browsers
+# 1. Three‑Layer Image Architecture
 
-**Open Questions**:
-- [ ] Should base images include ALL public dependencies, or only frequently-changing ones?
-- [ ] Should we have separate base images for dev vs production dependencies?
-- [ ] Should `keepsake-brain` use the same backend base, or a different one?
+All Python services (FastAPI, LangGraph/Brain, Dagster orchestrators, etc.) use the same image layering model:
 
-### 2. Dependency Management
+## **Layer 1 — Base Image**
+Example names:
+- `keepsake-fastapi`
+- `keepsake-dagster`
 
-**Question**: How should `keepsake-services` be handled?
+**Contents**
+- Python 3.10  
+- `uv` package manager  
+- OS dependencies (curl, libpq, build-essential, etc.)  
+- Public Python dependencies (FastAPI/Uvicorn OR Dagster/etc.)
+- No private PyPI dependencies  
+- No application code  
 
-**Current Approach**:
-- Base image excludes `keepsake-services` (requires private PyPI)
-- App image installs `keepsake-services` on top of base
+**Built on:** GitHub‑hosted runners (safe because no private deps)
 
-**Open Questions**:
-- [ ] Is this the desired approach, or should we handle it differently?
-- [ ] Are there other dependencies that require private PyPI?
-- [ ] Should we create a "base-with-services" variant for faster app builds?
+**Purpose**
+- Serves as a reusable foundation for all repos  
+- Enables DEV + QA to build quickly  
+- Ensures consistent environments across services  
+- Greatly reduces downstream build time  
 
-### 3. Build Infrastructure
+---
 
-**Question**: Where should base images be built?
+## **Layer 2 — App Image**
+Example names:
+- `keepsake-fastapi-backend`
+- `keepsake-dagster-app`
 
-**Current Setup**:
-- GitHub-hosted runners (`ubuntu-latest`)
-- No private PyPI access needed (excludes `keepsake-services`)
+**Contents**
+- Application source code  
+- Private PyPI dependencies (`keepsake-services`, etc.)  
+- Runtime entrypoints  
 
-**Open Questions**:
-- [ ] Is GitHub-hosted acceptable, or do we need self-hosted for other reasons?
-- [ ] What are the performance requirements (build time, cache strategy)?
-- [ ] Should base images be built on a schedule or only on dependency changes?
+**Built on:** Self‑hosted runners (required for private PyPI)
 
-### 4. Image Storage and Versioning
+**Purpose**
+- Production‑ready image used in QA and cluster deployments  
+- Only includes what is needed to run the app  
+- Inherits everything from the base image to reduce installation time  
 
-**Question**: How should base images be tagged and stored?
+---
 
-**Current Approach**:
-- Stored in GHCR: `ghcr.io/dpkimball/keepsake-backend-base`
-- Tags: `latest` and `sha-{commit-sha}`
+## **Layer 3 — Test Image**
+Example names:
+- `keepsake-fastapi-backend-test`
+- `keepsake-dagster-test`
 
-**Open Questions**:
-- [ ] Should we use semantic versioning for base images?
-- [ ] How long should old base images be retained?
-- [ ] Should we tag by dependency file hash (pyproject.toml, package.json)?
+**Contents**
+- Test-only packages (pytest, pytest-cov, mocks)  
+- Test resources  
+- Any additional debugging tools  
 
-### 5. Integration with Application Builds
+**Built on:** Self‑hosted runners
 
-**Question**: How do application builds use base images?
+**Purpose**
+- Used for CI test pipelines  
+- Inherits the full app image + adds test tools  
+- Prevents test dependencies from bloating production images  
 
-**Current Understanding**:
-- App Dockerfiles reference base images from GHCR
-- App builds happen on self-hosted runners (need private PyPI for `keepsake-services`)
+---
 
-**Open Questions**:
-- [ ] Should app builds always use `latest` base, or pin to specific versions?
-- [ ] What happens if base image doesn't exist (fallback behavior)?
-- [ ] Should we validate base image exists before app builds?
+# 2. Ecosystem Scope
 
-### 6. Rebuild Triggers
+**This repository is the central source of truth for ALL base images across the entire Keepsake project.**
 
-**Question**: When should base images be rebuilt?
+This repo will manage base images and shared workflows for:
 
-**Current Triggers**:
-- Manual (`workflow_dispatch`)
-- Push to base image Dockerfiles
-- Weekly schedule (security updates)
+### **Python Services**
 
-**Open Questions**:
-- [ ] Should we trigger on `pyproject.toml`/`package.json` changes in keepsake repo?
-- [ ] How do we detect dependency file changes from keepsake repo?
-- [ ] Should we use webhooks or polling?
+#### **FastAPI Services**
+- `keepsake` (main backend)
+- `dpk-dashboard` (dashboard backend)
+- `keepsake-brain` (LangGraph + FastAPI)
 
-### 7. Multi-Repository Support
+#### **Dagster Services**
+- **Story-Runner Dagster Jobs** (all pipelines):
+  - `text-decipher` (text processing pipeline)
+  - `image-decipher` (image processing pipeline)
+  - `audio-decipher` (audio processing pipeline)
+  - `video-decipher` (video processing pipeline)
+  - `story-maker` (story generation pipeline)
+  - Dagster webserver and daemon components
+- **Future Dagster Services**:
+  - `image-ai`, `audio-ai`, `video-ai`, `text-ai` (AI pipeline services)
+  - Any additional Dagster orchestrators
 
-**Question**: Which repositories should use these base images?
+#### **Other Python Microservices**
+- Any future Python services in the Keepsake ecosystem
 
-**Current Understanding**:
-- `keepsake` (backend, frontend)
-- `keepsake-brain` (backend base)
+### **Rust**
+- Not included at this time  
+- Can be added later if multiple Rust services appear  
 
-**Open Questions**:
-- [ ] Are there other repos that should use these base images?
-- [ ] Should each repo have its own base image, or share?
-- [ ] How do we handle different dependency requirements across repos?
+**Rationale**: Rust builds are fast and isolated today; no shared base layer needed yet.
 
-### 8. Local Development
+### **Scope Principle**
+**All base images for the entire project are managed here.** This ensures:
+- Consistent build environments across all services
+- Centralized dependency management
+- Single source of truth for base image versions
+- Shared CI/CD workflows for all Python services
 
-**Question**: How should developers use base images locally?
+---
 
-**Current Understanding**:
-- Developers can build base images locally for faster iteration
-- Local builds can use local PyPI if needed
+# 3. Dependency Management
 
-**Open Questions**:
-- [ ] Should local base images be pushed to GHCR, or stay local?
-- [ ] How do we sync local base images with CI/CD base images?
-- [ ] Should `make base-image` target exist in application repos?
+### Base Images
+- Include all **public** dependencies (FastAPI, Dagster, pydantic, uvicorn, etc.)
+- Exclude anything requiring **private PyPI** (`keepsake-services`, internal wheels)
 
-### 9. Performance and Caching
+### App Images
+- Install private dependencies  
+- Use the self‑hosted runner’s access to private PyPI  
 
-**Question**: What are the performance requirements?
+### Optional Future
+- A “base-with-services” layer if private deps become stable and frequently reused  
 
-**Open Questions**:
-- [ ] What is the target build time for base images?
-- [ ] What is the target build time for app images using base?
-- [ ] How much faster should builds be with base images vs without?
-- [ ] What caching strategy should we use (Docker layer cache, GitHub Actions cache)?
+---
 
-### 10. Security and Maintenance
+# 4. Build Infrastructure
 
-**Question**: How do we handle security updates?
+### Base Images (Layer 1)
+- Built on **GitHub‑hosted runners**
+- Needs no secrets or private package access  
+- Fast and cheap  
+- Triggers:
+  - Changes to Dockerfile.base
+  - Changes to `pyproject.toml` / `uv.lock` (FastAPI)
+  - Changes to Dagster dependency files
+  - Weekly cron for security patches
+  - Manual rebuild
 
-**Open Questions**:
-- [ ] How often should we rebuild base images for security patches?
-- [ ] Should we scan base images for vulnerabilities?
-- [ ] How do we notify when base images need updates?
-- [ ] Should we pin base image versions in app Dockerfiles for security?
+### App + Test Images (Layers 2 & 3)
+- Built on **self‑hosted runners**
+- Required for private PyPI  
+- Can leverage local Docker caching to further reduce build times  
 
-## Decisions Needed
+---
 
-### Immediate Decisions
-1. [ ] **Base image scope**: What dependencies should be included?
-2. [ ] **keepsake-services handling**: Exclude from base or include somehow?
-3. [ ] **Build infrastructure**: GitHub-hosted vs self-hosted?
-4. [ ] **Versioning strategy**: How to tag and version base images?
+# 5. Versioning and Tagging Strategy
 
-### Future Considerations
-1. [ ] Multi-stage base images (dev vs prod)?
-2. [ ] Base image variants for different use cases?
-3. [ ] Automated dependency update detection?
-4. [ ] Base image health checks and monitoring?
+### Tags for Base Images
+- `latest`
+- `sha-{commit}`
+- Dependency hash:
+  - `pyproject-sha256-{hash}`
+  - For Dagster: `requirements-sha256-{hash}`
 
-## Current Assumptions
+### Why dependency hashes?
+- Guarantees deterministic builds  
+- Enables app images to explicitly pin base versions  
+- Prevents unnecessary rebuilds  
 
-1. ✅ Base images should contain dependencies but not application code
-2. ✅ Base images should speed up application builds significantly
-3. ✅ Base images should be stored in GHCR
-4. ✅ Base images should be rebuilt when dependencies change
-5. ⚠️ Base images exclude `keepsake-services` (needs confirmation)
-6. ⚠️ Base images use GitHub-hosted runners (needs confirmation)
+---
 
-## Next Steps
+# 6. Integration With Application Repos
 
-1. Review and answer open questions above
-2. Document decisions in this file
-3. Update implementation based on decisions
-4. Test base image builds and app image builds
-5. Verify performance improvements
+Application repos will:
 
-## Notes
+1. **Reference base images** from GHCR in their Dockerfiles  
+2. Use **reusable workflows** from this repo via `workflow_call` for common tasks:
+   - Building Docker images (`build-image.yml`)
+   - Pushing images to GHCR (`push-image.yml`)
+   - Configuring PyPI access (`configure-pypi.yml`)
+   - Setting up Python/uv environments (`setup-python.yml`)
+   - Tagging images (PR tags, SHA tags, latest)
+   - Running tests (future)
+   - Deploying to Kubernetes (future)
+3. Only rebuild images when:
+   - App code changes
+   - Private dependency versions change
+   - Base image tag changes  
 
-- Base images are a performance optimization, not a requirement
-- We can iterate on the approach based on actual usage
-- Consider backward compatibility if base images change
+### Reusable Workflows Available
+All repos can call workflows from `keepsake-images/.github/workflows/reusable/`:
 
+#### **Docker Image Workflows**
+- `build-image.yml` - Build Docker image with base image support
+- `push-image.yml` - Push image to GHCR with proper tagging
+- `setup-python.yml` - Set up Python 3.10 and uv with caching
+- `configure-pypi.yml` - Configure private PyPI access
+
+#### **Python Package Workflows** (for libraries like `dpk-client`, `keepsake-services`)
+- `build-python-package.yml` - Build wheels and source distributions
+- `publish-python-package.yml` - Publish to private PyPI using twine
+- `test-python-package.yml` - Run tests with pytest and coverage
+- `lint-python-package.yml` - Run linting with ruff
+
+#### **Future Workflows**
+- `deploy-k8s.yml` - Deploy to Kubernetes using Helm
+- `tag-image.yml` - Generate image tags
+- `security-scan.yml` - Scan images for vulnerabilities
+
+See `docs/reusable-workflows.md` for complete usage documentation.
+
+### Behavior if base image doesn't exist
+- Workflows will validate existence  
+- Fallback: rebuild base image automatically or fail with clear diagnostics  
+
+---
+
+# 7. Rebuild Triggers Summary
+
+### Base Image Rebuilds When:
+- Public dependency files change  
+- Base Dockerfile changes  
+- Weekly scheduled patch rebuild  
+- Manual request  
+
+### App Image Rebuilds When:
+- Application code changes  
+- Private dependency wheels change  
+- Base image tag changes  
+
+### Test Image Rebuilds When:
+- Tests change  
+- App image tag changes  
+
+---
+
+# 8. Multi‑Repository Support
+
+This repo provides:
+
+### For all Keepsake Python repos
+- Shared base images  
+- Shared CI workflows  
+- Consistent image versioning  
+- Deterministic build pipelines  
+
+### Repos currently expected to use these bases
+- `keepsake` (main FastAPI backend)
+- `dpk-dashboard` (dashboard FastAPI backend)
+- `keepsake-brain` (LangGraph + FastAPI)
+- `story-runner` (all Dagster jobs: text-decipher, image-decipher, audio-decipher, video-decipher, story-maker)
+- Future Dagster repos (image‑ai, audio‑ai, video‑ai, text‑ai)
+- Any other Python microservices in the Keepsake ecosystem
+
+### Future-ready
+The system supports:
+- Additional Python microservices  
+- Additional Dagster services  
+- Optional Rust integration later  
+
+---
+
+# 9. Local Development
+
+Developers may:
+
+- Pull base images directly from GHCR  
+- Build base images locally using `make base-image`  
+- Override base-image tags via `.env.dev`  
+- Use local private PyPI when needed  
+
+Local base images **should not** be pushed to GHCR unless explicitly testing QA deployments.
+
+---
+
+# 10. Performance Targets
+
+### Base Image Build Time
+- Target: **< 2 minutes** on GitHub-hosted runners
+
+### App Image Build Time
+- Target: **< 45 seconds** due to dependency cache reuse
+
+### Test Image Build Time
+- Target: **< 20 seconds** on top of App image
+
+### Benefit Goal
+- Reduce end‑to‑end CI pipeline time by **60–80%**
+
+---
+
+# 11. Security and Maintenance
+
+- Weekly automatic rebuild of all base images  
+- Vulnerability scanning (Trivy or GH Advanced Security)  
+- Option to pin base image versions in production  
+- Alerts when upstream Python images require refresh  
+
+---
+
+# 12. Decisions Needed (Next Step)
+
+### Immediate
+1. Confirm the dependency scope for FastAPI base  
+2. Confirm the dependency scope for Dagster base  
+3. Approve the tagging strategy  
+4. Approve that Rust is excluded for now  
+
+### Future
+1. Decide whether to support a “base-with-services” tier  
+2. Add automated dependency file hash detection  
+3. Introduce automated security scanning at base-layer level  
+
+---
+
+# 13. Current Assumptions
+- Base images remain stable and infrequently rebuilt  
+- Application images rebuild often  
+- Test images rebuild only when necessary  
+- Base images dramatically speed up DEV + QA workflows  
+- This repo becomes the **central source of truth** for all shared CI logic  
+
+---
+
+# 14. Notes
+- Base images are an optimization layer but increasingly essential as services multiply  
+- Shared workflows prevent drift across repos  
+- This structure scales cleanly as more services, pipelines, and environments are added  
