@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   build-backend-base:
-    runs-on: self-hosted
+    runs-on: ubuntu-latest  # GitHub-hosted - base image doesn't need private PyPI
     permissions:
       contents: read
       packages: write
@@ -53,38 +53,27 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v7
 
-      - name: Configure QA PyPI
-        env:
-          QA_URL:  ${{ secrets.PRIVATE_PYPI_URL }}
-          QA_USER: ${{ secrets.PRIVATE_PYPI_USERNAME }}
-          QA_PASS: ${{ secrets.PRIVATE_PYPI_PASSWORD }}
-        shell: bash
+      - name: Create pyproject.toml without keepsake-services
         run: |
-          set -Eeuo pipefail
-          BASE_URL="${QA_URL:-http://192.168.86.23:30080/simple/}"
-          if [[ -n "${QA_USER:-}" ]]; then echo "::add-mask::${QA_USER}"; fi
-          if [[ -n "${QA_PASS:-}" ]]; then echo "::add-mask::${QA_PASS}"; fi
-
-          if [[ -n "${QA_USER:-}" && -n "${QA_PASS:-}" ]]; then
-            proto="${BASE_URL%%://*}"; rest="${BASE_URL#*://}"
-            AUTHED="${proto}://${QA_USER}:${QA_PASS}@${rest}"
-            echo "UV_INDEX_URL=${AUTHED}"  >> "$GITHUB_ENV"
-            echo "PIP_INDEX_URL=${AUTHED}" >> "$GITHUB_ENV"
-            if [[ "${proto}" == "http" ]]; then
-              hostport="${rest%%/*}"
-              echo "PIP_TRUSTED_HOST=${hostport}" >> "$GITHUB_ENV"
-            fi
-          else
-            echo "UV_INDEX_URL=${BASE_URL}"  >> "$GITHUB_ENV"
-            echo "PIP_INDEX_URL=${BASE_URL}" >> "$GITHUB_ENV"
-            if [[ "${BASE_URL}" =~ ^http:// ]]; then
-              hostport="$(echo "${BASE_URL#*://}" | cut -d/ -f1)"
-              echo "PIP_TRUSTED_HOST=${hostport}" >> "$GITHUB_ENV"
-            fi
+          # Create a modified pyproject.toml without keepsake-services
+          # Base image only needs public dependencies - keepsake-services installed in app image
+          python3 << 'EOF'
+          import tomllib, tomli_w
+          with open('keepsake/backend/pyproject.toml', 'rb') as f:
+              data = tomllib.load(f)
+          # Remove keepsake-services from dependencies
+          if 'project' in data and 'dependencies' in data['project']:
+              deps = data['project']['dependencies']
+              data['project']['dependencies'] = [d for d in deps if not d.startswith('keepsake-services')]
+          with open('base-images/backend/pyproject.toml', 'wb') as f:
+              tomli_w.dump(data, f)
+          EOF
+          # Fallback if tomli not available - use sed
+          if [ ! -f base-images/backend/pyproject.toml ]; then
+            sed '/keepsake-services/d' keepsake/backend/pyproject.toml > base-images/backend/pyproject.toml
           fi
-
-          echo "UV_EXTRA_INDEX_URL=https://pypi.org/simple"  >> "$GITHUB_ENV"
-          echo "PIP_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
+          echo "Created pyproject.toml without keepsake-services"
+          echo "Dependencies:" && grep -A 20 "dependencies" base-images/backend/pyproject.toml | head -10
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
@@ -96,9 +85,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Copy dependency files for backend
-        run: |
-          cp keepsake/backend/pyproject.toml base-images/backend/
 
       - name: Build and push backend base image
         uses: docker/build-push-action@v6
@@ -115,11 +101,10 @@ jobs:
           provenance: false
           sbom: false
           build-args: |
-            UV_INDEX_URL=${{ env.UV_INDEX_URL }}
-            UV_EXTRA_INDEX_URL=${{ env.UV_EXTRA_INDEX_URL }}
+            UV_EXTRA_INDEX_URL=https://pypi.org/simple
 
   build-frontend-base:
-    runs-on: self-hosted
+    runs-on: ubuntu-latest  # GitHub-hosted - frontend only needs public npm registry
     permissions:
       contents: read
       packages: write
