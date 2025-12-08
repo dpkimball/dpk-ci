@@ -10,7 +10,8 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'base-images/backend/Dockerfile.base'
+      - 'base-images/fastapi/Dockerfile.base'
+      - 'base-images/dagster/Dockerfile.base'
       - 'base-images/frontend/Dockerfile.base'
       - '.github/workflows/build-base-images.yml'
   schedule:
@@ -19,7 +20,8 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_REPO_BACKEND_BASE: ghcr.io/${{ github.repository_owner }}/keepsake-backend-base
+  IMAGE_REPO_FASTAPI_BASE: ghcr.io/${{ github.repository_owner }}/keepsake-fastapi
+  IMAGE_REPO_DAGSTER_BASE: ghcr.io/${{ github.repository_owner }}/keepsake-dagster
   IMAGE_REPO_FRONTEND_BASE: ghcr.io/${{ github.repository_owner }}/keepsake-frontend-base
 
 concurrency:
@@ -27,8 +29,8 @@ concurrency:
   cancel-in-progress: false  # Don't cancel - we want to ensure base images are built
 
 jobs:
-  build-backend-base:
-    runs-on: ubuntu-latest  # GitHub-hosted - base image doesn't need private PyPI
+  build-fastapi-base:
+    runs-on: ubuntu-latest # GitHub-hosted - base image doesn't need private PyPI
     permissions:
       contents: read
       packages: write
@@ -57,10 +59,10 @@ jobs:
         run: |
           # Create a modified pyproject.toml without keepsake-services
           # Base image only needs public dependencies - keepsake-services installed in app image
-          sed '/keepsake-services/d' keepsake/backend/pyproject.toml > base-images/backend/pyproject.toml
+          sed '/keepsake-services/d' keepsake/backend/pyproject.toml > base-images/fastapi/pyproject.toml
           echo "✅ Created pyproject.toml without keepsake-services"
           echo "Verifying keepsake-services removed:"
-          if grep -qi "keepsake-services" base-images/backend/pyproject.toml; then
+          if grep -qi "keepsake-services" base-images/fastapi/pyproject.toml; then
             echo "⚠️  Warning: keepsake-services still found in pyproject.toml"
             exit 1
           else
@@ -77,26 +79,103 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-
-      - name: Build and push backend base image
+      - name: Build and push FastAPI base image
         uses: docker/build-push-action@v6
         with:
-          context: ./base-images/backend
-          file: ./base-images/backend/Dockerfile.base
+          context: ./base-images/fastapi
+          file: ./base-images/fastapi/Dockerfile.base
           platforms: linux/amd64
           push: true
           tags: |
-            ${{ env.IMAGE_REPO_BACKEND_BASE }}:latest
-            ${{ env.IMAGE_REPO_BACKEND_BASE }}:sha-${{ github.sha }}
+            ${{ env.IMAGE_REPO_FASTAPI_BASE }}:latest
+            ${{ env.IMAGE_REPO_FASTAPI_BASE }}:sha-${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: false
           sbom: false
-          build-args: |
-            UV_EXTRA_INDEX_URL=https://pypi.org/simple
+          # No PyPI build args needed as keepsake-services is excluded
+
+  build-dagster-base:
+    runs-on: ubuntu-latest # GitHub-hosted - base image doesn't need private PyPI
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout keepsake-images repo
+        uses: actions/checkout@v5
+        with:
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+      - name: Checkout keepsake repo (for dependency files)
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/keepsake
+          path: keepsake
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+      - name: Checkout story-runner repo (for Dagster dependencies)
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/story-runner
+          path: story-runner
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Create pyproject.toml for Dagster base
+        run: |
+          # For now, we'll use a sample pyproject.toml with Dagster dependencies
+          # In the future, this should extract from story-runner's pyproject.toml
+          # For Dagster base, we need: dagster, dagster-webserver, dagster-daemon, etc.
+          cat > base-images/dagster/pyproject.toml << 'EOF'
+          [project]
+          name = "dagster-base"
+          version = "0.0.0"
+          dependencies = [
+            "dagster>=1.5.0",
+            "dagster-webserver>=1.5.0",
+            "dagster-daemon>=1.5.0",
+            "dagster-postgres>=1.5.0",
+            "psycopg2-binary>=2.9.0",
+            "pydantic>=2.0.0",
+            "python-dotenv>=1.0.0",
+          ]
+          EOF
+          echo "✅ Created pyproject.toml for Dagster base"
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Dagster base image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./base-images/dagster
+          file: ./base-images/dagster/Dockerfile.base
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE_REPO_DAGSTER_BASE }}:latest
+            ${{ env.IMAGE_REPO_DAGSTER_BASE }}:sha-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+          sbom: false
 
   build-frontend-base:
-    runs-on: ubuntu-latest  # GitHub-hosted - frontend only needs public npm registry
+    runs-on: ubuntu-latest # GitHub-hosted - frontend only needs public npm registry
     permissions:
       contents: read
       packages: write
@@ -142,4 +221,3 @@ jobs:
           cache-to: type=gha,mode=max
           provenance: false
           sbom: false
-

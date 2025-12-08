@@ -1,0 +1,130 @@
+name: Build Docker Image (Reusable)
+
+# Reusable workflow for building Docker images
+# This workflow can be called from any repo to build a Docker image
+# It supports base images, build args, and caching
+
+on:
+  workflow_call:
+    inputs:
+      # Image configuration
+      image_name:
+        description: 'Name of the image (e.g., keepsake-backend)'
+        required: true
+        type: string
+      dockerfile_path:
+        description: 'Path to Dockerfile (default: ./Dockerfile)'
+        required: false
+        type: string
+        default: './Dockerfile'
+      context_path:
+        description: 'Build context path (default: .)'
+        required: false
+        type: string
+        default: '.'
+      
+      # Base image configuration
+      base_image:
+        description: 'Base image to use (e.g., ghcr.io/dpkimball/keepsake-fastapi:latest)'
+        required: false
+        type: string
+      
+      # Build arguments
+      build_args:
+        description: 'Additional build arguments (JSON object as string)'
+        required: false
+        type: string
+      
+      # PyPI configuration (for private dependencies)
+      pypi_url:
+        description: 'Private PyPI URL (if needed)'
+        required: false
+        type: string
+      pypi_username:
+        description: 'Private PyPI username (if needed)'
+        required: false
+        type: string
+      pypi_password:
+        description: 'Private PyPI password (if needed)'
+        required: false
+        type: string
+      
+      # Runner configuration
+      runner:
+        description: 'Runner type (self-hosted or ubuntu-latest)'
+        required: false
+        type: string
+        default: 'self-hosted'
+      
+      # Outputs
+    outputs:
+      image_tag:
+        description: 'Full image tag (registry/repo:tag)'
+        value: ${{ jobs.build.outputs.image_tag }}
+      image_digest:
+        description: 'Image digest'
+        value: ${{ jobs.build.outputs.image_digest }}
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          fetch-depth: 0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure PyPI (if needed)
+        if: inputs.pypi_url != ''
+        run: |
+          echo "Configuring private PyPI access..."
+          # This step can be customized based on package manager (uv, pip, etc.)
+          # For now, it's a placeholder that repos can override
+
+      - name: Generate image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/${{ inputs.image_name }}
+          tags: |
+            type=sha,prefix={{branch}}-
+            type=sha,format=short
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ inputs.context_path }}
+          file: ${{ inputs.dockerfile_path }}
+          platforms: linux/amd64
+          push: false  # Push is handled by push-image workflow
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ inputs.image_name }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.image_name }}
+          build-args: |
+            ${{ inputs.base_image && format('BASE_IMAGE={0}', inputs.base_image) || '' }}
+            ${{ inputs.build_args || '' }}
+
+      - name: Set output
+        id: output
+        run: |
+          # Extract first tag from metadata
+          FIRST_TAG=$(echo "${{ steps.meta.outputs.tags }}" | head -n1)
+          echo "image_tag=$FIRST_TAG" >> $GITHUB_OUTPUT
+          echo "Built image: $FIRST_TAG"
+

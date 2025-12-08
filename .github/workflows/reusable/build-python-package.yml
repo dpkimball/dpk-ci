@@ -1,0 +1,166 @@
+name: Build Python Package (Reusable)
+
+# Reusable workflow for building Python packages (wheels and sdists)
+# This workflow can be called from any Python library repo (dpk-client, keepsake-services, etc.)
+
+on:
+  workflow_call:
+    inputs:
+      # Package configuration
+      package_name:
+        description: 'Name of the package (e.g., keepsake-services, dpk-client)'
+        required: true
+        type: string
+      
+      # Python configuration
+      python_version:
+        description: 'Python version (default: 3.10)'
+        required: false
+        type: string
+        default: '3.10'
+      
+      # PyPI configuration (for dependencies)
+      pypi_url:
+        description: 'Private PyPI URL (if needed for dependencies)'
+        required: false
+        type: string
+      pypi_username:
+        description: 'Private PyPI username (if needed)'
+        required: false
+        type: string
+      pypi_password:
+        description: 'Private PyPI password (if needed)'
+        required: false
+        type: string
+      
+      # Build options
+      clean_build:
+        description: 'Clean build artifacts before building (default: true)'
+        required: false
+        type: boolean
+        default: true
+      
+      # Runner configuration
+      runner:
+        description: 'Runner type (self-hosted or ubuntu-latest)'
+        required: false
+        type: string
+        default: 'self-hosted'
+      
+      # Outputs
+    outputs:
+      wheel_path:
+        description: 'Path to built wheel file'
+        value: ${{ jobs.build.outputs.wheel_path }}
+      sdist_path:
+        description: 'Path to built source distribution'
+        value: ${{ jobs.build.outputs.sdist_path }}
+      package_version:
+        description: 'Package version from pyproject.toml'
+        value: ${{ jobs.build.outputs.package_version }}
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Configure PyPI (if needed)
+        if: inputs.pypi_url != ''
+        run: |
+          set -euo pipefail
+          if [ -n "${{ inputs.pypi_username }}" ] && [ -n "${{ inputs.pypi_password }}" ]; then
+            # Configure uv with private PyPI credentials
+            PYPI_URL="${{ inputs.pypi_url }}"
+            # Remove protocol if present
+            PYPI_URL="${PYPI_URL#http://}"
+            PYPI_URL="${PYPI_URL#https://}"
+            # Add credentials
+            PYPI_URL="http://${{ inputs.pypi_username }}:${{ inputs.pypi_password }}@${PYPI_URL}"
+            export UV_INDEX_URL="$PYPI_URL"
+            export UV_EXTRA_INDEX_URL="https://pypi.org/simple"
+            echo "UV_INDEX_URL=$PYPI_URL" >> $GITHUB_ENV
+            echo "UV_EXTRA_INDEX_URL=https://pypi.org/simple" >> $GITHUB_ENV
+          else
+            export UV_INDEX_URL="${{ inputs.pypi_url }}"
+            echo "UV_INDEX_URL=${{ inputs.pypi_url }}" >> $GITHUB_ENV
+          fi
+          echo "✅ PyPI configured"
+
+      - name: Install build dependencies
+        run: |
+          uv sync --dev
+
+      - name: Clean build artifacts
+        if: inputs.clean_build
+        run: |
+          rm -rf dist/ build/ *.egg-info
+
+      - name: Extract package version
+        id: version
+        run: |
+          # Extract version from pyproject.toml
+          VERSION=$(grep -E '^version\s*=' pyproject.toml | sed -E 's/^version\s*=\s*"([^"]+)".*/\1/' || echo "0.0.0")
+          echo "package_version=$VERSION" >> $GITHUB_OUTPUT
+          echo "📦 Package version: $VERSION"
+
+      - name: Build wheel and sdist
+        run: |
+          uv run python -m build
+
+      - name: Find built artifacts
+        id: artifacts
+        run: |
+          # Find wheel file
+          WHEEL=$(find dist -name "*.whl" | head -n1)
+          if [ -z "$WHEEL" ]; then
+            echo "❌ No wheel file found in dist/"
+            exit 1
+          fi
+          echo "wheel_path=$WHEEL" >> $GITHUB_OUTPUT
+          echo "✅ Built wheel: $(basename "$WHEEL")"
+          
+          # Find source distribution
+          SDIST=$(find dist -name "*.tar.gz" | head -n1)
+          if [ -n "$SDIST" ]; then
+            echo "sdist_path=$SDIST" >> $GITHUB_OUTPUT
+            echo "✅ Built sdist: $(basename "$SDIST")"
+          fi
+
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-wheel-${{ inputs.package_name }}
+          path: ${{ steps.artifacts.outputs.wheel_path }}
+          retention-days: 30
+
+      - name: Upload sdist artifact
+        if: steps.artifacts.outputs.sdist_path != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-sdist-${{ inputs.package_name }}
+          path: ${{ steps.artifacts.outputs.sdist_path }}
+          retention-days: 30
+
+      - name: Set outputs
+        id: output
+        run: |
+          echo "wheel_path=${{ steps.artifacts.outputs.wheel_path }}" >> $GITHUB_OUTPUT
+          echo "sdist_path=${{ steps.artifacts.outputs.sdist_path }}" >> $GITHUB_OUTPUT
+          echo "package_version=${{ steps.version.outputs.package_version }}" >> $GITHUB_OUTPUT
+
