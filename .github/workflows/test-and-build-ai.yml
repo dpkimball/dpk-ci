@@ -44,6 +44,16 @@ on:
         required: false
         type: string
         default: 'self-hosted'
+    
+    secrets:
+      PAT_WORKFLOWGITACTION:
+        required: false
+      PRIVATE_PYPI_URL:
+        required: false
+      PRIVATE_PYPI_USERNAME:
+        required: false
+      PRIVATE_PYPI_PASSWORD:
+        required: false
 
 permissions:
   contents: read
@@ -61,8 +71,19 @@ jobs:
         working-directory: ${{ inputs.working_dir }}
 
     steps:
+      - name: Set checkout token
+        id: token
+        run: |
+          if [ -n "${{ secrets.PAT_WORKFLOWGITACTION }}" ]; then
+            echo "token=${{ secrets.PAT_WORKFLOWGITACTION }}" >> $GITHUB_OUTPUT
+          else
+            echo "token=${{ secrets.GITHUB_TOKEN }}" >> $GITHUB_OUTPUT
+          fi
+
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          token: ${{ steps.token.outputs.token }}
 
       - name: Set up Python ${{ inputs.python_version }}
         uses: actions/setup-python@v5
@@ -150,8 +171,19 @@ jobs:
         working-directory: ${{ inputs.working_dir }}
 
     steps:
+      - name: Set checkout token
+        id: token
+        run: |
+          if [ -n "${{ secrets.PAT_WORKFLOWGITACTION }}" ]; then
+            echo "token=${{ secrets.PAT_WORKFLOWGITACTION }}" >> $GITHUB_OUTPUT
+          else
+            echo "token=${{ secrets.GITHUB_TOKEN }}" >> $GITHUB_OUTPUT
+          fi
+
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          token: ${{ steps.token.outputs.token }}
 
       - name: Determine if PR
         id: check

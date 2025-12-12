@@ -48,6 +48,9 @@ on:
         default: 'self-hosted'
       
       # Outputs
+    secrets:
+      PAT_WORKFLOWGITACTION:
+        required: false
     outputs:
       wheel_path:
         description: 'Path to built wheel file'
@@ -65,18 +68,27 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Set checkout token
+        id: token
+        run: |
+          if [ -n "${{ secrets.PAT_WORKFLOWGITACTION }}" ]; then
+            echo "token=${{ secrets.PAT_WORKFLOWGITACTION }}" >> $GITHUB_OUTPUT
+          else
+            echo "token=${{ secrets.GITHUB_TOKEN }}" >> $GITHUB_OUTPUT
+          fi
+
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
         with:
-          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          token: ${{ steps.token.outputs.token }}
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ inputs.python_version }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v4
         with:
           enable-cache: true
 

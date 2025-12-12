@@ -43,7 +43,7 @@ jobs:
       packages: write
     steps:
       - name: Checkout keepsake-images repo
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
         with:
           token: ${{ secrets.PAT_WORKFLOWGITACTION }}
 
@@ -74,7 +74,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push FastAPI base image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v5
         with:
           context: ./base-images/fastapi
           file: ./base-images/fastapi/Dockerfile.base
@@ -98,7 +98,7 @@ jobs:
       packages: write
     steps:
       - name: Checkout keepsake-images repo
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
         with:
           token: ${{ secrets.PAT_WORKFLOWGITACTION }}
 
@@ -121,7 +121,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push Dagster base image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v5
         with:
           context: ./base-images/dagster
           file: ./base-images/dagster/Dockerfile.base
@@ -144,12 +144,12 @@ jobs:
       packages: write
     steps:
       - name: Checkout keepsake-images repo
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
         with:
           token: ${{ secrets.PAT_WORKFLOWGITACTION }}
 
       - name: Checkout keepsake repo (for dependency files)
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/keepsake
           path: keepsake
@@ -171,7 +171,7 @@ jobs:
           cp keepsake/frontend/package-lock.json base-images/frontend/ 2>/dev/null || true
 
       - name: Build and push frontend base image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v5
         with:
           context: ./base-images/frontend
           file: ./base-images/frontend/Dockerfile.base

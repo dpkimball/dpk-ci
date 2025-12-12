@@ -57,6 +57,9 @@ on:
         default: 'self-hosted'
       
       # Outputs
+    secrets:
+      PAT_WORKFLOWGITACTION:
+        required: false
     outputs:
       image_tag:
         description: 'Full image tag (registry/repo:tag)'
@@ -72,10 +75,19 @@ jobs:
       contents: read
       packages: write
     steps:
+      - name: Set checkout token
+        id: token
+        run: |
+          if [ -n "${{ secrets.PAT_WORKFLOWGITACTION }}" ]; then
+            echo "token=${{ secrets.PAT_WORKFLOWGITACTION }}" >> $GITHUB_OUTPUT
+          else
+            echo "token=${{ secrets.GITHUB_TOKEN }}" >> $GITHUB_OUTPUT
+          fi
+
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
         with:
-          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          token: ${{ steps.token.outputs.token }}
           fetch-depth: 0
 
       - name: Set up Docker Buildx
@@ -106,7 +118,7 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build Docker image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v5
         with:
           context: ${{ inputs.context_path }}
           file: ${{ inputs.dockerfile_path }}
