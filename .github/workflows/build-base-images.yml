@@ -35,8 +35,8 @@ concurrency:
 
 jobs:
   build-fastapi-base:
-    # Only run on master branch - not on PRs or feature branches
-    if: github.ref == 'refs/heads/master' && github.event_name == 'push'
+    # Only run on master branch pushes or manual dispatch - not on PRs or feature branches
+    if: (github.ref == 'refs/heads/master' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest # GitHub-hosted - base image doesn't need private PyPI
     permissions:
       contents: read
@@ -90,8 +90,8 @@ jobs:
           # No PyPI build args needed as keepsake-services is excluded
 
   build-dagster-base:
-    # Only run on master branch - not on PRs or feature branches
-    if: github.ref == 'refs/heads/master' && github.event_name == 'push'
+    # Only run on master branch pushes or manual dispatch - not on PRs or feature branches
+    if: (github.ref == 'refs/heads/master' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest # GitHub-hosted - base image doesn't need private PyPI
     permissions:
       contents: read
@@ -136,8 +136,8 @@ jobs:
           sbom: false
 
   build-frontend-base:
-    # Only run on master branch - not on PRs or feature branches
-    if: github.ref == 'refs/heads/master' && github.event_name == 'push'
+    # Only run on master branch pushes or manual dispatch - not on PRs or feature branches
+    if: (github.ref == 'refs/heads/master' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest # GitHub-hosted - frontend only needs public npm registry
     permissions:
       contents: read
