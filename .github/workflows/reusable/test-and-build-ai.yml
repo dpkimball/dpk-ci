@@ -122,12 +122,12 @@ jobs:
         run: |
           # Regenerate lock file if it contains old IP (192.168.86.23)
           if grep -q "192.168.86.23" uv.lock 2>/dev/null; then
-            echo "⚠️  Lock file contains old IP, regenerating..."
+            echo "⚠️  Lock file contains old IP, deleting to force regeneration..."
             rm -f uv.lock
-            echo "Regenerating lock file with UV_INDEX_URL=${UV_INDEX_URL}"
-            uv lock --upgrade
           fi
           echo "Syncing dependencies with UV_INDEX_URL=${UV_INDEX_URL}"
+          echo "UV_EXTRA_INDEX_URL=${UV_EXTRA_INDEX_URL}"
+          # uv sync will regenerate lock file if missing, using current UV_INDEX_URL
           uv sync --dev
 
       - name: Run tests
