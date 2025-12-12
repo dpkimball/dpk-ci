@@ -116,13 +116,18 @@ jobs:
           echo "PIP_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
 
       - name: Install dependencies
+        env:
+          UV_INDEX_URL: ${{ env.UV_INDEX_URL }}
+          UV_EXTRA_INDEX_URL: ${{ env.UV_EXTRA_INDEX_URL }}
         run: |
           # Regenerate lock file if it contains old IP (192.168.86.23)
           if grep -q "192.168.86.23" uv.lock 2>/dev/null; then
             echo "⚠️  Lock file contains old IP, regenerating..."
             rm -f uv.lock
+            echo "Regenerating lock file with UV_INDEX_URL=${UV_INDEX_URL}"
             uv lock --upgrade
           fi
+          echo "Syncing dependencies with UV_INDEX_URL=${UV_INDEX_URL}"
           uv sync --dev
 
       - name: Run tests
