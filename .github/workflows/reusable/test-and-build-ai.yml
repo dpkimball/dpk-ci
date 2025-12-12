@@ -81,7 +81,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          BASE_URL="${QA_URL:-http://localhost:8080/simple/}"
+          BASE_URL="${QA_URL:-http://192.168.86.47:32491/simple/}"
           # Ensure /simple/ is in the URL
           if [[ ! "$BASE_URL" =~ /simple/$ ]]; then
             BASE_URL="${BASE_URL%/}/simple/"
@@ -176,7 +176,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          BASE_URL="${QA_URL:-http://localhost:8080/simple/}"
+          BASE_URL="${QA_URL:-http://192.168.86.47:32491/simple/}"
           # Ensure /simple/ is in the URL
           if [[ ! "$BASE_URL" =~ /simple/$ ]]; then
             BASE_URL="${BASE_URL%/}/simple/"
