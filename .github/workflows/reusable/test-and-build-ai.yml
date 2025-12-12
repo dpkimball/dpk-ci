@@ -120,15 +120,19 @@ jobs:
           UV_INDEX_URL: ${{ env.UV_INDEX_URL }}
           UV_EXTRA_INDEX_URL: ${{ env.UV_EXTRA_INDEX_URL }}
         run: |
-          # Regenerate lock file if it contains old IP (192.168.86.23)
-          if grep -q "192.168.86.23" uv.lock 2>/dev/null; then
-            echo "⚠️  Lock file contains old IP, deleting to force regeneration..."
+          # Always check and delete lock file if it contains old IP (192.168.86.23)
+          if [ -f uv.lock ] && grep -q "192.168.86.23" uv.lock 2>/dev/null; then
+            echo "⚠️  Lock file contains old IP (192.168.86.23), deleting to force regeneration..."
             rm -f uv.lock
+            echo "✅ Lock file deleted"
           fi
-          echo "Syncing dependencies with UV_INDEX_URL=${UV_INDEX_URL}"
-          echo "UV_EXTRA_INDEX_URL=${UV_EXTRA_INDEX_URL}"
+          echo "Current environment:"
+          echo "  UV_INDEX_URL=${UV_INDEX_URL}"
+          echo "  UV_EXTRA_INDEX_URL=${UV_EXTRA_INDEX_URL}"
+          echo "Lock file exists: $([ -f uv.lock ] && echo 'yes' || echo 'no')"
           # uv sync will regenerate lock file if missing, using current UV_INDEX_URL
-          uv sync --dev
+          # Use --refresh to ensure we fetch latest from the configured index
+          uv sync --dev --refresh
 
       - name: Run tests
         run: uv run pytest ${{ inputs.test_dir }} -v
