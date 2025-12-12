@@ -215,6 +215,8 @@ jobs:
 
   test:
     name: Test
+    needs: [lint]
+    if: always() && (needs.lint.result == 'success' || needs.lint.result == 'skipped')
     runs-on: ${{ inputs.test_runner }}
     strategy:
       matrix:
@@ -334,7 +336,8 @@ jobs:
   build:
     name: Build
     runs-on: ${{ inputs.build_runner }}
-    needs: [test]
+    needs: [lint, test]
+    if: always() && (needs.lint.result == 'success' || needs.lint.result == 'skipped') && needs.test.result == 'success'
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     defaults:
       run:
