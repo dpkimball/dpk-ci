@@ -206,9 +206,6 @@ jobs:
           echo "✅ PyPI configured for uv"
 
       - name: Install dependencies
-        env:
-          UV_INDEX_URL: ${{ env.UV_INDEX_URL }}
-          UV_EXTRA_INDEX_URL: ${{ env.UV_EXTRA_INDEX_URL }}
         run: |
           uv sync --dev --extra test
 
@@ -307,9 +304,6 @@ jobs:
           echo "✅ PyPI configured for uv"
 
       - name: Install dependencies
-        env:
-          UV_INDEX_URL: ${{ env.UV_INDEX_URL }}
-          UV_EXTRA_INDEX_URL: ${{ env.UV_EXTRA_INDEX_URL }}
         run: |
           uv sync --dev --extra test
 
