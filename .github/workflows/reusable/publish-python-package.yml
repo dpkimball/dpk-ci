@@ -14,16 +14,16 @@ on:
       
       # PyPI configuration
       pypi_url:
-        description: 'Private PyPI URL'
-        required: true
+        description: 'Private PyPI URL (or use PRIVATE_PYPI_URL secret)'
+        required: false
         type: string
       pypi_username:
-        description: 'Private PyPI username'
-        required: true
+        description: 'Private PyPI username (or use PRIVATE_PYPI_USERNAME secret)'
+        required: false
         type: string
       pypi_password:
-        description: 'Private PyPI password'
-        required: true
+        description: 'Private PyPI password (or use PRIVATE_PYPI_PASSWORD secret)'
+        required: false
         type: string
       
       # Artifact configuration
