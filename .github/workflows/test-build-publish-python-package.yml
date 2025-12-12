@@ -159,7 +159,6 @@ jobs:
           enable-cache: true
 
       - name: Configure PyPI for uv
-        if: inputs.pypi_url != '' || secrets.PRIVATE_PYPI_URL != ''
         env:
           PYPI_URL: ${{ inputs.pypi_url != '' && inputs.pypi_url || secrets.PRIVATE_PYPI_URL }}
           PYPI_USER: ${{ inputs.pypi_username != '' && inputs.pypi_username || secrets.PRIVATE_PYPI_USERNAME }}
@@ -261,7 +260,6 @@ jobs:
           fi
 
       - name: Configure PyPI for uv
-        if: inputs.pypi_url != '' || secrets.PRIVATE_PYPI_URL != ''
         env:
           PYPI_URL: ${{ inputs.pypi_url != '' && inputs.pypi_url || secrets.PRIVATE_PYPI_URL }}
           PYPI_USER: ${{ inputs.pypi_username != '' && inputs.pypi_username || secrets.PRIVATE_PYPI_USERNAME }}
@@ -361,7 +359,6 @@ jobs:
           enable-cache: true
 
       - name: Configure PyPI for uv
-        if: inputs.pypi_url != '' || secrets.PRIVATE_PYPI_URL != ''
         env:
           PYPI_URL: ${{ inputs.pypi_url != '' && inputs.pypi_url || secrets.PRIVATE_PYPI_URL }}
           PYPI_USER: ${{ inputs.pypi_username != '' && inputs.pypi_username || secrets.PRIVATE_PYPI_USERNAME }}
