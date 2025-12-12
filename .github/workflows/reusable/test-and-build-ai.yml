@@ -89,26 +89,28 @@ jobs:
           if [[ -n "${QA_USER:-}" ]]; then echo "::add-mask::${QA_USER}"; fi
           if [[ -n "${QA_PASS:-}" ]]; then echo "::add-mask::${QA_PASS}"; fi
 
+          # Use public PyPI as primary index (for build dependencies like setuptools)
+          # Private PyPI as extra index (for custom packages like keepsake-services)
+          echo "UV_INDEX_URL=https://pypi.org/simple"  >> "$GITHUB_ENV"
+          echo "PIP_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
+          
           if [[ -n "${QA_USER:-}" && -n "${QA_PASS:-}" ]]; then
             proto="${BASE_URL%%://*}"; rest="${BASE_URL#*://}"
             AUTHED="${proto}://${QA_USER}:${QA_PASS}@${rest}"
-            echo "UV_INDEX_URL=${AUTHED}"  >> "$GITHUB_ENV"
-            echo "PIP_INDEX_URL=${AUTHED}" >> "$GITHUB_ENV"
+            echo "UV_EXTRA_INDEX_URL=${AUTHED}"  >> "$GITHUB_ENV"
+            echo "PIP_EXTRA_INDEX_URL=${AUTHED}" >> "$GITHUB_ENV"
             if [[ "${proto}" == "http" ]]; then
               hostport="${rest%%/*}"
               echo "PIP_TRUSTED_HOST=${hostport}" >> "$GITHUB_ENV"
             fi
           else
-            echo "UV_INDEX_URL=${BASE_URL}"  >> "$GITHUB_ENV"
-            echo "PIP_INDEX_URL=${BASE_URL}" >> "$GITHUB_ENV"
+            echo "UV_EXTRA_INDEX_URL=${BASE_URL}"  >> "$GITHUB_ENV"
+            echo "PIP_EXTRA_INDEX_URL=${BASE_URL}" >> "$GITHUB_ENV"
             if [[ "${BASE_URL}" =~ ^http:// ]]; then
               hostport="$(echo "${BASE_URL#*://}" | cut -d/ -f1)"
               echo "PIP_TRUSTED_HOST=${hostport}" >> "$GITHUB_ENV"
             fi
           fi
-
-          echo "UV_EXTRA_INDEX_URL=https://pypi.org/simple"  >> "$GITHUB_ENV"
-          echo "PIP_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: uv sync --dev
@@ -182,26 +184,28 @@ jobs:
           if [[ -n "${QA_USER:-}" ]]; then echo "::add-mask::${QA_USER}"; fi
           if [[ -n "${QA_PASS:-}" ]]; then echo "::add-mask::${QA_PASS}"; fi
 
+          # Use public PyPI as primary index (for build dependencies like setuptools)
+          # Private PyPI as extra index (for custom packages like keepsake-services)
+          echo "UV_INDEX_URL=https://pypi.org/simple"  >> "$GITHUB_ENV"
+          echo "PIP_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
+          
           if [[ -n "${QA_USER:-}" && -n "${QA_PASS:-}" ]]; then
             proto="${BASE_URL%%://*}"; rest="${BASE_URL#*://}"
             AUTHED="${proto}://${QA_USER}:${QA_PASS}@${rest}"
-            echo "UV_INDEX_URL=${AUTHED}"  >> "$GITHUB_ENV"
-            echo "PIP_INDEX_URL=${AUTHED}" >> "$GITHUB_ENV"
+            echo "UV_EXTRA_INDEX_URL=${AUTHED}"  >> "$GITHUB_ENV"
+            echo "PIP_EXTRA_INDEX_URL=${AUTHED}" >> "$GITHUB_ENV"
             if [[ "${proto}" == "http" ]]; then
               hostport="${rest%%/*}"
               echo "PIP_TRUSTED_HOST=${hostport}" >> "$GITHUB_ENV"
             fi
           else
-            echo "UV_INDEX_URL=${BASE_URL}"  >> "$GITHUB_ENV"
-            echo "PIP_INDEX_URL=${BASE_URL}" >> "$GITHUB_ENV"
+            echo "UV_EXTRA_INDEX_URL=${BASE_URL}"  >> "$GITHUB_ENV"
+            echo "PIP_EXTRA_INDEX_URL=${BASE_URL}" >> "$GITHUB_ENV"
             if [[ "${BASE_URL}" =~ ^http:// ]]; then
               hostport="$(echo "${BASE_URL#*://}" | cut -d/ -f1)"
               echo "PIP_TRUSTED_HOST=${hostport}" >> "$GITHUB_ENV"
             fi
           fi
-
-          echo "UV_EXTRA_INDEX_URL=https://pypi.org/simple"  >> "$GITHUB_ENV"
-          echo "PIP_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
 
       - name: Build and push ${{ inputs.project_name }}
         uses: docker/build-push-action@v5
