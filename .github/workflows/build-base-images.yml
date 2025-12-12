@@ -9,6 +9,8 @@ name: Build and Push Base Images
 on:
   workflow_dispatch:
   push:
+    branches:
+      - master
     paths:
       - 'base-images/fastapi/Dockerfile.base'
       - 'base-images/dagster/Dockerfile.base'
