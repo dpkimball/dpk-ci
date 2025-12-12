@@ -53,8 +53,9 @@ jobs:
   test:
     name: Test ${{ inputs.project_name }}
     runs-on: ${{ inputs.runner }}
-    # Only run tests on PRs (tests already passed before merge)
-    if: github.event_name == 'pull_request'
+    # Run tests on both PRs and push events
+    # On PRs: run tests to validate changes
+    # On push: run tests to ensure merged code is valid
     defaults:
       run:
         working-directory: ${{ inputs.working_dir }}
@@ -120,19 +121,20 @@ jobs:
           UV_INDEX_URL: ${{ env.UV_INDEX_URL }}
           UV_EXTRA_INDEX_URL: ${{ env.UV_EXTRA_INDEX_URL }}
         run: |
-          # Always check and delete lock file if it contains old IP (192.168.86.23)
+          # Check and regenerate lock file if it contains old IP (192.168.86.23)
+          # Aligned with keepsake approach: lock files are committed but must not contain hardcoded IPs
           if [ -f uv.lock ] && grep -q "192.168.86.23" uv.lock 2>/dev/null; then
-            echo "⚠️  Lock file contains old IP (192.168.86.23), deleting to force regeneration..."
+            echo "⚠️  Lock file contains old IP (192.168.86.23), regenerating..."
             rm -f uv.lock
-            echo "✅ Lock file deleted"
+            echo "✅ Lock file deleted - will be regenerated with current environment"
           fi
           echo "Current environment:"
           echo "  UV_INDEX_URL=${UV_INDEX_URL}"
           echo "  UV_EXTRA_INDEX_URL=${UV_EXTRA_INDEX_URL}"
           echo "Lock file exists: $([ -f uv.lock ] && echo 'yes' || echo 'no')"
-          # uv sync will regenerate lock file if missing, using current UV_INDEX_URL
-          # Use --refresh to ensure we fetch latest from the configured index
-          uv sync --dev --refresh
+          # uv sync will regenerate lock file if missing, using environment variables
+          # This ensures lock files don't contain hardcoded IPs (aligned with keepsake-services)
+          uv sync --dev
 
       - name: Run tests
         run: uv run pytest ${{ inputs.test_dir }} -v
