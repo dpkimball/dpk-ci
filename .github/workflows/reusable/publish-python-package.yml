@@ -113,9 +113,25 @@ jobs:
 
       - name: Upload to PyPI
         env:
-          PYPI_URL: ${{ inputs.pypi_url }}
-          PYPI_USERNAME: ${{ inputs.pypi_username }}
-          PYPI_PASSWORD: ${{ inputs.pypi_password }}
+          PRIVATE_PYPI_URL: ${{ secrets.PRIVATE_PYPI_URL }}
+          PRIVATE_PYPI_USERNAME: ${{ secrets.PRIVATE_PYPI_USERNAME }}
+          PRIVATE_PYPI_PASSWORD: ${{ secrets.PRIVATE_PYPI_PASSWORD }}
+        run: |
+          set -euo pipefail
+          # Use inputs if provided, otherwise fall back to secrets
+          PYPI_URL="${{ inputs.pypi_url != '' && inputs.pypi_url || env.PRIVATE_PYPI_URL }}"
+          PYPI_USERNAME="${{ inputs.pypi_username != '' && inputs.pypi_username || env.PRIVATE_PYPI_USERNAME }}"
+          PYPI_PASSWORD="${{ inputs.pypi_password != '' && inputs.pypi_password || env.PRIVATE_PYPI_PASSWORD }}"
+          
+          if [ -z "$PYPI_URL" ]; then
+            echo "❌ PyPI URL is required but not provided"
+            exit 1
+          fi
+          
+          if [ -z "$PYPI_USERNAME" ] || [ -z "$PYPI_PASSWORD" ]; then
+            echo "❌ PyPI username and password are required but not provided"
+            exit 1
+          fi
         run: |
           set -euo pipefail
           
