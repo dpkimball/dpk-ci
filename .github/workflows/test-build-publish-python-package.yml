@@ -337,8 +337,7 @@ jobs:
     name: Build
     runs-on: ${{ inputs.build_runner }}
     needs: [lint, test]
-    if: always() && (needs.lint.result == 'success' || needs.lint.result == 'skipped') && needs.test.result == 'success'
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && always() && (needs.lint.result == 'success' || needs.lint.result == 'skipped') && needs.test.result == 'success'
     defaults:
       run:
         working-directory: ${{ inputs.working_directory }}
