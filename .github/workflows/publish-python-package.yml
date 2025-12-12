@@ -132,8 +132,6 @@ jobs:
             echo "❌ PyPI username and password are required but not provided"
             exit 1
           fi
-        run: |
-          set -euo pipefail
           
           # Build upload command
           UPLOAD_CMD="twine upload"

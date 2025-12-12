@@ -1,0 +1,344 @@
+name: Test, Build, and Publish Python Package (Reusable)
+
+# Reusable workflow for testing, building, and publishing Python packages
+# Based on story-runner CI pattern - works for dpk-client, keepsake-services, etc.
+
+on:
+  workflow_call:
+    inputs:
+      # Package configuration
+      package_name:
+        description: 'Name of the package (e.g., dpk-client, keepsake-services)'
+        required: true
+        type: string
+      coverage_package_name:
+        description: 'Package name for coverage (usually same as package_name, but may differ)'
+        required: false
+        type: string
+        default: ''
+      
+      # Directory configuration
+      working_directory:
+        description: 'Working directory path (default: .)'
+        required: false
+        type: string
+        default: '.'
+      test_paths:
+        description: 'Test paths for pytest (default: tests/)'
+        required: false
+        type: string
+        default: 'tests/'
+      
+      # Python configuration
+      python_version:
+        description: 'Python version for build (default: 3.11)'
+        required: false
+        type: string
+        default: '3.11'
+      python_versions:
+        description: 'Python versions for matrix testing (JSON array, default: ["3.10", "3.11", "3.12"])'
+        required: false
+        type: string
+        default: '["3.10", "3.11", "3.12"]'
+      
+      # Test configuration
+      test_args:
+        description: 'Additional pytest arguments'
+        required: false
+        type: string
+        default: ''
+      coverage:
+        description: 'Generate coverage report (default: true)'
+        required: false
+        type: boolean
+        default: true
+      
+      # Lint configuration
+      run_lint:
+        description: 'Run linting job (default: false)'
+        required: false
+        type: boolean
+        default: false
+      lint_command:
+        description: 'Lint command (default: ruff check .)'
+        required: false
+        type: string
+        default: 'ruff check .'
+      
+      # PyPI configuration
+      pypi_url:
+        description: 'Private PyPI URL'
+        required: false
+        type: string
+      pypi_username:
+        description: 'Private PyPI username'
+        required: false
+        type: string
+      pypi_password:
+        description: 'Private PyPI password'
+        required: false
+        type: string
+      
+      # Runner configuration
+      test_runner:
+        description: 'Runner for test job (default: self-hosted)'
+        required: false
+        type: string
+        default: 'self-hosted'
+      build_runner:
+        description: 'Runner for build job (default: ubuntu-latest)'
+        required: false
+        type: string
+        default: 'ubuntu-latest'
+      publish_runner:
+        description: 'Runner for publish job (default: self-hosted)'
+        required: false
+        type: string
+        default: 'self-hosted'
+      lint_runner:
+        description: 'Runner for lint job (default: ubuntu-latest)'
+        required: false
+        type: string
+        default: 'ubuntu-latest'
+      
+      # Artifact configuration
+      wheel_artifact_name:
+        description: 'Wheel artifact name (default: python-wheel)'
+        required: false
+        type: string
+        default: 'python-wheel'
+      sdist_artifact_name:
+        description: 'Sdist artifact name (default: python-sdist)'
+        required: false
+        type: string
+        default: 'python-sdist'
+      
+      # Build configuration
+      build_wheel_only:
+        description: 'Build wheel only (not sdist) (default: false)'
+        required: false
+        type: boolean
+        default: false
+      
+    secrets:
+      PRIVATE_PYPI_URL:
+        required: false
+      PRIVATE_PYPI_USERNAME:
+        required: false
+      PRIVATE_PYPI_PASSWORD:
+        required: false
+
+env:
+  UV_INDEX_URL: https://pypi.org/simple
+  UV_EXTRA_INDEX_URL: ""
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    if: inputs.run_lint
+    name: Lint
+    runs-on: ${{ inputs.lint_runner }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working_directory }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11
+
+      - name: Set up Python
+        uses: actions/setup-python@82c7e631bb3cdc910f68e0081d67478d79c6982d
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@bd01e18f51369d5a26f1651c3cb451d3417e3bba
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: |
+          uv sync --dev --extra test
+
+      - name: Run linting
+        run: |
+          uv run ${{ inputs.lint_command }}
+
+  test:
+    name: Test
+    runs-on: ${{ inputs.test_runner }}
+    strategy:
+      matrix:
+        python-version: ${{ fromJson(inputs.python_versions) }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working_directory }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@82c7e631bb3cdc910f68e0081d67478d79c6982d
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@bd01e18f51369d5a26f1651c3cb451d3417e3bba
+        with:
+          enable-cache: true
+
+      - name: Can reach local PyPI (optional)
+        if: inputs.pypi_url != ''
+        run: |
+          if [ -n "${{ inputs.pypi_url }}" ]; then
+            # Extract host:port from PyPI URL (remove protocol, credentials, and path)
+            # Handle URLs like: http://user:pass@host:port/simple/ or https://host:port/simple/
+            URL="${{ inputs.pypi_url }}"
+            URL="${URL#*://}"  # Remove protocol (http:// or https://)
+            URL="${URL#*@}"  # Remove credentials if present (user:pass@)
+            URL="${URL%%/*}"  # Remove path (/simple/)
+            # Use original protocol if http, otherwise default to http for private PyPI
+            if [[ "${{ inputs.pypi_url }}" =~ ^https:// ]]; then
+              PROTO="https"
+            else
+              PROTO="http"
+            fi
+            curl -sS -I "${PROTO}://${URL}/simple/" || (echo "Cannot reach PyPI at ${PROTO}://${URL}" && exit 1)
+          else
+            echo "PyPI URL not set; skipping reachability check."
+          fi
+
+      - name: Install dependencies
+        run: |
+          uv sync --dev --extra test
+
+      - name: Run tests
+        run: |
+          COV_PKG="${{ inputs.coverage_package_name != '' && inputs.coverage_package_name || inputs.package_name }}"
+          TEST_CMD="uv run pytest ${{ inputs.test_paths }}"
+          
+          if [ "${{ inputs.coverage }}" = "true" ]; then
+            TEST_CMD="$TEST_CMD --cov=$COV_PKG --cov-report=xml --cov-report=term-missing"
+          fi
+          
+          if [ -n "${{ inputs.test_args }}" ]; then
+            TEST_CMD="$TEST_CMD ${{ inputs.test_args }}"
+          fi
+          
+          $TEST_CMD
+
+      - name: Upload coverage to Codecov
+        if: inputs.coverage
+        uses: codecov/codecov-action@18283e04ce6e62d37312384ff67231eb8fd56d24
+        with:
+          file: ./coverage.xml
+          flags: unittests
+          name: codecov-${{ inputs.package_name }}
+          fail_ci_if_error: false
+
+  build:
+    name: Build
+    runs-on: ${{ inputs.build_runner }}
+    needs: [test]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    defaults:
+      run:
+        working-directory: ${{ inputs.working_directory }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11
+
+      - name: Set up Python ${{ inputs.python_version }}
+        uses: actions/setup-python@82c7e631bb3cdc910f68e0081d67478d79c6982d
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@bd01e18f51369d5a26f1651c3cb451d3417e3bba
+        with:
+          enable-cache: true
+
+      - name: Install build dependencies
+        run: |
+          uv sync --dev --extra test
+
+      - name: Build wheel
+        run: |
+          if [ "${{ inputs.build_wheel_only }}" = "true" ]; then
+            uv run python -m build --wheel
+          else
+            uv run python -m build
+          fi
+
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.wheel_artifact_name }}
+          path: dist/*.whl
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload source distribution artifact
+        if: inputs.build_wheel_only == false
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.sdist_artifact_name }}
+          path: dist/*.tar.gz
+          retention-days: 30
+          if-no-files-found: warn
+
+  publish-private:
+    name: Publish to Private PyPI
+    needs: [build]
+    runs-on: ${{ inputs.publish_runner }}
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    steps:
+      - name: Download wheel artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.wheel_artifact_name }}
+          path: dist
+
+      - name: Download sdist artifact
+        if: inputs.build_wheel_only == false
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.sdist_artifact_name }}
+          path: dist
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@bd01e18f51369d5a26f1651c3cb451d3417e3bba
+        with:
+          version: "latest"
+
+      - name: Upload to private PyPI
+        env:
+          PRIVATE_PYPI_URL: ${{ inputs.pypi_url != '' && inputs.pypi_url || secrets.PRIVATE_PYPI_URL }}
+          PRIVATE_PYPI_USERNAME: ${{ inputs.pypi_username != '' && inputs.pypi_username || secrets.PRIVATE_PYPI_USERNAME }}
+          PRIVATE_PYPI_PASSWORD: ${{ inputs.pypi_password != '' && inputs.pypi_password || secrets.PRIVATE_PYPI_PASSWORD }}
+        run: |
+          if [ -z "$PRIVATE_PYPI_URL" ]; then
+            echo "⚠️  PRIVATE_PYPI_URL not set, skipping PyPI upload"
+            exit 0
+          fi
+          # Install twine
+          uv pip install --system twine
+          # Upload wheel and sdist to private PyPI
+          # PRIVATE_PYPI_URL should be base URL (e.g., http://192.168.86.47:32491)
+          # twine expects the repository URL without /simple/ suffix
+          if [ "${{ inputs.build_wheel_only }}" = "true" ]; then
+            uvx twine upload --repository-url "$PRIVATE_PYPI_URL" \
+              --username "$PRIVATE_PYPI_USERNAME" \
+              --password "$PRIVATE_PYPI_PASSWORD" \
+              dist/*.whl || echo "⚠️  Upload failed, but continuing..."
+          else
+            uvx twine upload --repository-url "$PRIVATE_PYPI_URL" \
+              --username "$PRIVATE_PYPI_USERNAME" \
+              --password "$PRIVATE_PYPI_PASSWORD" \
+              dist/*.whl dist/*.tar.gz || echo "⚠️  Upload failed, but continuing..."
+          fi
+

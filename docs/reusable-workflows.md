@@ -258,6 +258,68 @@ jobs:
 - `format_check` (optional): Check formatting (default: `false`)
 - `runner` (optional): Runner type (default: `self-hosted`)
 
+### 9. `test-build-publish-python-package.yml`
+**Comprehensive workflow** that combines test, build, and publish in one reusable workflow. Based on the story-runner CI pattern. Perfect for `dpk-client`, `keepsake-services`, and other Python packages.
+
+**Usage:**
+```yaml
+name: Test and Build
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master, develop]
+
+jobs:
+  ci:
+    uses: dpkimball/keepsake-images/.github/workflows/reusable/test-build-publish-python-package.yml@master
+    with:
+      package_name: dpk-client
+      coverage_package_name: dpk_client
+      test_paths: tests/test_config.py tests/test_emotion_lexicon.py
+      python_versions: '["3.10", "3.11", "3.12"]'
+      run_lint: false
+      lint_command: ruff check .
+    secrets:
+      PRIVATE_PYPI_URL: ${{ secrets.PRIVATE_PYPI_URL }}
+      PRIVATE_PYPI_USERNAME: ${{ secrets.PRIVATE_PYPI_USERNAME }}
+      PRIVATE_PYPI_PASSWORD: ${{ secrets.PRIVATE_PYPI_PASSWORD }}
+```
+
+**Inputs:**
+- `package_name` (required): Name of the package (e.g., `dpk-client`, `keepsake-services`)
+- `coverage_package_name` (optional): Package name for coverage (defaults to `package_name`)
+- `working_directory` (optional): Working directory path (default: `.`)
+- `test_paths` (optional): Test paths for pytest (default: `tests/`)
+- `python_version` (optional): Python version for build (default: `3.11`)
+- `python_versions` (optional): JSON array of Python versions for matrix testing (default: `["3.10", "3.11", "3.12"]`)
+- `test_args` (optional): Additional pytest arguments
+- `coverage` (optional): Generate coverage report (default: `true`)
+- `run_lint` (optional): Run linting job (default: `false`)
+- `lint_command` (optional): Lint command (default: `ruff check .`)
+- `pypi_url` (optional): Private PyPI URL (can also use secrets)
+- `pypi_username` (optional): Private PyPI username (can also use secrets)
+- `pypi_password` (optional): Private PyPI password (can also use secrets)
+- `test_runner` (optional): Runner for test job (default: `self-hosted`)
+- `build_runner` (optional): Runner for build job (default: `ubuntu-latest`)
+- `publish_runner` (optional): Runner for publish job (default: `self-hosted`)
+- `lint_runner` (optional): Runner for lint job (default: `ubuntu-latest`)
+- `wheel_artifact_name` (optional): Wheel artifact name (default: `python-wheel`)
+- `sdist_artifact_name` (optional): Sdist artifact name (default: `python-sdist`)
+- `build_wheel_only` (optional): Build wheel only, not sdist (default: `false`)
+
+**Jobs:**
+- `lint`: Runs linting (if `run_lint: true`)
+- `test`: Runs tests with matrix Python versions, generates coverage, uploads to Codecov
+- `build`: Builds wheel and sdist (only on push to main/master)
+- `publish-private`: Publishes to private PyPI (only on push to main/master)
+
+**Secrets:**
+- `PRIVATE_PYPI_URL` (optional): Private PyPI URL
+- `PRIVATE_PYPI_USERNAME` (optional): Private PyPI username
+- `PRIVATE_PYPI_PASSWORD` (optional): Private PyPI password
+
 ## Example: Complete Python Package Workflow
 
 Here's how a Python library repo (like `dpk-client` or `keepsake-services`) would use these workflows:
@@ -312,6 +374,41 @@ jobs:
       sdist_artifact_name: python-sdist-keepsake-services
     secrets: inherit
 ```
+
+## Example: Using the Comprehensive Workflow (Recommended)
+
+For Python packages like `dpk-client` or `keepsake-services`, you can use the comprehensive workflow that combines everything:
+
+```yaml
+name: Test and Build
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master, develop]
+
+jobs:
+  ci:
+    uses: dpkimball/keepsake-images/.github/workflows/reusable/test-build-publish-python-package.yml@master
+    with:
+      package_name: dpk-client
+      coverage_package_name: dpk_client
+      test_paths: tests/test_config.py tests/test_emotion_lexicon.py
+      python_versions: '["3.10", "3.11", "3.12"]'
+      run_lint: false
+    secrets:
+      PRIVATE_PYPI_URL: ${{ secrets.PRIVATE_PYPI_URL }}
+      PRIVATE_PYPI_USERNAME: ${{ secrets.PRIVATE_PYPI_USERNAME }}
+      PRIVATE_PYPI_PASSWORD: ${{ secrets.PRIVATE_PYPI_PASSWORD }}
+```
+
+This single workflow call replaces the entire `test-and-build.yml` file and provides:
+- Matrix testing across Python versions
+- Coverage generation and Codecov upload
+- Wheel and sdist building
+- Private PyPI publishing
+- Optional linting
 
 ## Future Workflows
 
