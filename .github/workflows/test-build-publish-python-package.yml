@@ -452,6 +452,11 @@ jobs:
           name: ${{ inputs.sdist_artifact_name }}
           path: dist
 
+      - name: Set up Python ${{ inputs.python_version }}
+        uses: actions/setup-python@82c7e631bb3cdc910f68e0081d67478d79c6982d
+        with:
+          python-version: ${{ inputs.python_version }}
+
       - name: Install uv
         uses: astral-sh/setup-uv@bd01e18f51369d5a26f1651c3cb451d3417e3bba
         with:
