@@ -9,6 +9,8 @@ name: Build and Push Base Images
 on:
   workflow_dispatch:
   push:
+    branches:
+      - master
     paths:
       - 'base-images/fastapi/Dockerfile.base'
       - 'base-images/dagster/Dockerfile.base'
@@ -17,6 +19,9 @@ on:
   schedule:
     # Rebuild base images weekly to pick up security updates
     - cron: '0 0 * * 0'
+
+# Explicitly exclude pull requests - base images should only build on master
+# This prevents base images from building on feature branch PRs
 
 env:
   REGISTRY: ghcr.io
@@ -30,6 +35,8 @@ concurrency:
 
 jobs:
   build-fastapi-base:
+    # Only run on master branch pushes or manual dispatch - not on PRs or feature branches
+    if: (github.ref == 'refs/heads/master' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest # GitHub-hosted - base image doesn't need private PyPI
     permissions:
       contents: read
@@ -40,56 +47,20 @@ jobs:
         with:
           token: ${{ secrets.PAT_WORKFLOWGITACTION }}
 
-      - name: Checkout keepsake repo (for dependency files)
-        uses: actions/checkout@v5
-        with:
-          repository: ${{ github.repository_owner }}/keepsake
-          path: keepsake
-          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.10"
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v7
-
-      - name: Create pyproject.toml without keepsake-services
+      - name: Verify pyproject.toml exists
         run: |
-          # Create a modified pyproject.toml without keepsake-services
-          # Base image only needs public dependencies - keepsake-services installed in app image
-          sed '/keepsake-services/d' keepsake/backend/pyproject.toml > base-images/fastapi/pyproject.toml
-          # Find the dependencies section and remove trailing comma from the last dependency line
-          # This handles the case where removing keepsake-services left a trailing comma
-          python3 << 'PYEOF'
-          import re
-          with open('base-images/fastapi/pyproject.toml', 'r') as f:
-              content = f.read()
-          # Find the dependencies array and remove trailing comma from the last line before ]
-          lines = content.split('\n')
-          in_deps = False
-          last_deps_idx = -1
-          for i, line in enumerate(lines):
-              if 'dependencies = [' in line:
-                  in_deps = True
-              elif in_deps and line.strip() == ']':
-                  # Found the closing bracket - remove trailing comma from previous line
-                  if last_deps_idx >= 0:
-                      lines[last_deps_idx] = lines[last_deps_idx].rstrip().rstrip(',')
-                  break
-              elif in_deps and line.strip() and not line.strip().startswith('#'):
-                  last_deps_idx = i
-          with open('base-images/fastapi/pyproject.toml', 'w') as f:
-              f.write('\n'.join(lines))
-          PYEOF
-          echo "✅ Created pyproject.toml without keepsake-services"
-          echo "Verifying keepsake-services removed:"
-          if grep -qi "keepsake-services" base-images/fastapi/pyproject.toml; then
-            echo "⚠️  Warning: keepsake-services still found in pyproject.toml"
+          if [ ! -f base-images/fastapi/pyproject.toml ]; then
+            echo "❌ base-images/fastapi/pyproject.toml not found"
+            exit 1
+          fi
+          echo "✅ Using base pyproject.toml from repository"
+          echo "Verifying keepsake-services is not included in dependencies:"
+          # Check only in dependencies section, excluding comments
+          if grep -E "^\s*[\"']keepsake-services" base-images/fastapi/pyproject.toml; then
+            echo "⚠️  Warning: keepsake-services found in dependencies"
             exit 1
           else
-            echo "✅ keepsake-services successfully removed"
+            echo "✅ keepsake-services correctly excluded from dependencies"
           fi
 
       - name: Set up Buildx
@@ -119,6 +90,8 @@ jobs:
           # No PyPI build args needed as keepsake-services is excluded
 
   build-dagster-base:
+    # Only run on master branch pushes or manual dispatch - not on PRs or feature branches
+    if: (github.ref == 'refs/heads/master' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest # GitHub-hosted - base image doesn't need private PyPI
     permissions:
       contents: read
@@ -129,48 +102,13 @@ jobs:
         with:
           token: ${{ secrets.PAT_WORKFLOWGITACTION }}
 
-      - name: Checkout keepsake repo (for dependency files)
-        uses: actions/checkout@v5
-        with:
-          repository: ${{ github.repository_owner }}/keepsake
-          path: keepsake
-          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
-
-      - name: Checkout story-runner repo (for Dagster dependencies)
-        uses: actions/checkout@v5
-        with:
-          repository: ${{ github.repository_owner }}/story-runner
-          path: story-runner
-          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.10"
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v7
-
-      - name: Create pyproject.toml for Dagster base
+      - name: Verify pyproject.toml exists
         run: |
-          # For now, we'll use a sample pyproject.toml with Dagster dependencies
-          # In the future, this should extract from story-runner's pyproject.toml
-          # For Dagster base, we need: dagster, dagster-webserver, dagster-daemon, etc.
-          cat > base-images/dagster/pyproject.toml << 'EOF'
-          [project]
-          name = "dagster-base"
-          version = "0.0.0"
-          dependencies = [
-            "dagster>=1.5.0",
-            "dagster-webserver>=1.5.0",
-            "dagster-daemon>=1.5.0",
-            "dagster-postgres>=1.5.0",
-            "psycopg2-binary>=2.9.0",
-            "pydantic>=2.0.0",
-            "python-dotenv>=1.0.0"
-          ]
-          EOF
-          echo "✅ Created pyproject.toml for Dagster base"
+          if [ ! -f base-images/dagster/pyproject.toml ]; then
+            echo "❌ base-images/dagster/pyproject.toml not found"
+            exit 1
+          fi
+          echo "✅ Using base pyproject.toml from repository"
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
@@ -198,6 +136,8 @@ jobs:
           sbom: false
 
   build-frontend-base:
+    # Only run on master branch pushes or manual dispatch - not on PRs or feature branches
+    if: (github.ref == 'refs/heads/master' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest # GitHub-hosted - frontend only needs public npm registry
     permissions:
       contents: read

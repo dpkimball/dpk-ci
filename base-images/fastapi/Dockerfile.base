@@ -43,8 +43,7 @@ ENV UV_INDEX_URL=${UV_INDEX_URL}
 ENV UV_EXTRA_INDEX_URL=${UV_EXTRA_INDEX_URL}
 
 # Copy only dependency files (triggers rebuild only when dependencies change)
-# Note: In CI/CD, pyproject.toml is copied from keepsake repo before building
-COPY pyproject.toml /app/
+COPY pyproject.toml uv.lock /app/
 
 # Install dependencies only (no project code)
 # This creates the virtual environment with all dependencies

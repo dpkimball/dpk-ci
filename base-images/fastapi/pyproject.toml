@@ -1,0 +1,37 @@
+[project]
+name = "fastapi-base"
+version = "0.0.0"
+description = "Base dependencies for FastAPI services (no private packages)"
+requires-python = ">=3.10,<3.11"
+
+dependencies = [
+    # FastAPI core dependencies
+    "fastapi[standard]<1.0.0,>=0.114.2",
+    "python-multipart<1.0.0,>=0.0.7",
+    "email-validator<3.0.0.0,>=2.1.0.post1",
+    "passlib[bcrypt]<2.0.0,>=1.7.4",
+    "tenacity<9.0.0,>=8.2.3",
+    "pydantic>2.0",
+    "emails<1.0,>=0.6",
+    "jinja2<4.0.0,>=3.1.4",
+    "alembic<2.0.0,>=1.12.1",
+    "httpx<1.0.0,>=0.25.1",
+    "psycopg[binary]<4.0.0,>=3.1.13",
+    "sqlmodel<1.0.0,>=0.0.21",
+    "bcrypt==4.0.1", # Pin bcrypt due to passlib compatibility issues
+    "pydantic-settings<3.0.0,>=2.2.1",
+    "sentry-sdk[fastapi]<2.0.0,>=1.40.6",
+    "pyjwt<3.0.0,>=2.8.0",
+    "boto3<1.37.3,>=1.10.2",
+    # Note: keepsake-services is NOT included - it's installed in app images
+    "python-json-logger",
+    "opentelemetry-distro>=0.45b0",
+    "opentelemetry-exporter-otlp-proto-http>=1.24.0",
+    "opentelemetry-instrumentation-fastapi>=0.45b0",
+    "opentelemetry-instrumentation-sqlalchemy>=0.45b0",
+    "opentelemetry-instrumentation-httpx>=0.45b0"
+]
+
+[tool.uv]
+dev-dependencies = []
+
