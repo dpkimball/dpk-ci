@@ -128,8 +128,10 @@ on:
       PRIVATE_PYPI_PASSWORD:
         required: false
 
+# Environment variables will be set by the "Configure PyPI for uv" step
+# Default to public PyPI if not configured
 env:
-  UV_INDEX_URL: https://pypi.org/simple
+  UV_INDEX_URL: ""
   UV_EXTRA_INDEX_URL: ""
 
 permissions:
