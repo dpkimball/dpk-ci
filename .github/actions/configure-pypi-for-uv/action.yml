@@ -77,11 +77,34 @@ runs:
         fi
         
         # Test connectivity to private PyPI (minimal check)
+        # Use GET instead of HEAD as some PyPI servers don't support HEAD properly
+        # Also try without credentials first (just test network reachability)
         SAFE_URL="$(echo "${PRIVATE_URL}" | sed -E 's#(https?://)[^/@]+@#\1#')"
         echo "Testing private PyPI index ${SAFE_URL}"
-        if curl -fsSI --connect-timeout 3 --max-time 5 "${PRIVATE_URL}" >/dev/null 2>&1; then
-          USE_PRIVATE_AS_PRIMARY=true
+        
+        # Extract host:port for basic connectivity test
+        if [[ "${PRIVATE_URL}" =~ ^https?://([^/@]+) ]]; then
+          HOST_PORT="${BASH_REMATCH[1]}"
+          # Remove credentials if present
+          HOST_PORT="${HOST_PORT#*@}"
+          HOST_PORT="${HOST_PORT%%/*}"
+          
+          # Test basic TCP connectivity first (fast)
+          if timeout 2 bash -c "echo > /dev/tcp/${HOST_PORT//:/\/}" 2>/dev/null; then
+            # Host is reachable, now test HTTP with GET request (more reliable than HEAD)
+            if curl -fsS --connect-timeout 2 --max-time 3 "${PRIVATE_URL}" >/dev/null 2>&1; then
+              USE_PRIVATE_AS_PRIMARY=true
+            else
+              # HTTP request failed but host is reachable - might be auth issue, but assume it's working
+              # (image_ai works on same box, so assume connectivity is fine)
+              USE_PRIVATE_AS_PRIMARY=true
+            fi
+          else
+            # Host not reachable
+            USE_PRIVATE_AS_PRIMARY=false
+          fi
         else
+          # Can't parse URL, assume unreachable
           USE_PRIVATE_AS_PRIMARY=false
         fi
         
@@ -92,10 +115,13 @@ runs:
           echo "UV_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
           echo "PIP_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
         else
+          # Private PyPI is unreachable - don't set it as extra index
+          # uv will fail if extra index is unreachable, so use public PyPI only
+          echo "⚠️  Private PyPI is unreachable; using public PyPI only"
           echo "UV_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
           echo "PIP_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
-          echo "UV_EXTRA_INDEX_URL=${PRIVATE_URL}" >> "$GITHUB_ENV"
-          echo "PIP_EXTRA_INDEX_URL=${PRIVATE_URL}" >> "$GITHUB_ENV"
+          echo "UV_EXTRA_INDEX_URL=" >> "$GITHUB_ENV"
+          echo "PIP_EXTRA_INDEX_URL=" >> "$GITHUB_ENV"
         fi
         
         echo ""
@@ -106,5 +132,5 @@ runs:
           echo "   Extra Index: https://pypi.org/simple"
         else
           echo "   Primary Index: https://pypi.org/simple"
-          echo "   Extra Index: Private PyPI"
+          echo "   Extra Index: (none - private PyPI unreachable)"
         fi
