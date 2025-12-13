@@ -45,6 +45,16 @@ on:
         type: string
         default: 'self-hosted'
 
+    secrets:
+      PRIVATE_PYPI_URL:
+        required: true
+      PRIVATE_PYPI_USERNAME:
+        required: true
+      PRIVATE_PYPI_PASSWORD:
+        required: true
+      GITHUB_TOKEN:
+        required: false
+
 permissions:
   contents: read
   packages: write
@@ -106,7 +116,8 @@ jobs:
           # uv sync will regenerate lock file if missing, using environment variables
           # This ensures lock files don't contain hardcoded IPs (aligned with keepsake-services)
           # uv will create venv and install setuptools from UV_EXTRA_INDEX_URL if needed for git deps
-          uv sync --dev
+          # Install with develop extra to include pytest and other test dependencies
+          uv sync --dev --extra develop
 
       - name: Run tests
         run: uv run pytest ${{ inputs.test_dir }} -v
