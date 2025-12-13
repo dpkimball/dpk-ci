@@ -168,7 +168,7 @@ jobs:
           enable-cache: false
 
       - name: Configure PyPI for uv
-        uses: ./.github/actions/configure-pypi-for-uv
+        uses: dpkimball/keepsake-images/.github/actions/configure-pypi-for-uv@master
         with:
           pypi_url: ${{ inputs.pypi_url != '' && inputs.pypi_url || secrets.PRIVATE_PYPI_URL }}
           pypi_username: ${{ inputs.pypi_username != '' && inputs.pypi_username || secrets.PRIVATE_PYPI_USERNAME }}
@@ -230,7 +230,7 @@ jobs:
           fi
 
       - name: Configure PyPI for uv
-        uses: ./.github/actions/configure-pypi-for-uv
+        uses: dpkimball/keepsake-images/.github/actions/configure-pypi-for-uv@master
         with:
           pypi_url: ${{ inputs.pypi_url != '' && inputs.pypi_url || secrets.PRIVATE_PYPI_URL }}
           pypi_username: ${{ inputs.pypi_username != '' && inputs.pypi_username || secrets.PRIVATE_PYPI_USERNAME }}
@@ -288,7 +288,7 @@ jobs:
           enable-cache: false
 
       - name: Configure PyPI for uv
-        uses: ./.github/actions/configure-pypi-for-uv
+        uses: dpkimball/keepsake-images/.github/actions/configure-pypi-for-uv@master
         with:
           pypi_url: ${{ inputs.pypi_url != '' && inputs.pypi_url || secrets.PRIVATE_PYPI_URL }}
           pypi_username: ${{ inputs.pypi_username != '' && inputs.pypi_username || secrets.PRIVATE_PYPI_USERNAME }}
@@ -356,7 +356,7 @@ jobs:
           version: "latest"
 
       - name: Configure PyPI for uv
-        uses: ./.github/actions/configure-pypi-for-uv
+        uses: dpkimball/keepsake-images/.github/actions/configure-pypi-for-uv@master
         with:
           pypi_url: ${{ inputs.pypi_url != '' && inputs.pypi_url || secrets.PRIVATE_PYPI_URL }}
           pypi_username: ${{ inputs.pypi_username != '' && inputs.pypi_username || secrets.PRIVATE_PYPI_USERNAME }}
