@@ -462,6 +462,51 @@ jobs:
         with:
           version: "latest"
 
+      - name: Configure PyPI for uv
+        env:
+          PYPI_URL: ${{ inputs.pypi_url != '' && inputs.pypi_url || secrets.PRIVATE_PYPI_URL }}
+          PYPI_USER: ${{ inputs.pypi_username != '' && inputs.pypi_username || secrets.PRIVATE_PYPI_USERNAME }}
+          PYPI_PASS: ${{ inputs.pypi_password != '' && inputs.pypi_password || secrets.PRIVATE_PYPI_PASSWORD }}
+        run: |
+          set -Eeuo pipefail
+          if [ -z "${PYPI_URL:-}" ]; then
+            echo "⚠️  PyPI URL not set; using public PyPI only"
+            echo "UV_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
+            echo "UV_EXTRA_INDEX_URL=" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          
+          # Ensure /simple/ is in the URL
+          BASE_URL="${PYPI_URL}"
+          if [[ ! "$BASE_URL" =~ /simple/$ ]]; then
+            BASE_URL="${BASE_URL%/}/simple/"
+          fi
+          
+          # Mask credentials in logs
+          if [[ -n "${PYPI_USER:-}" ]]; then echo "::add-mask::${PYPI_USER}"; fi
+          if [[ -n "${PYPI_PASS:-}" ]]; then echo "::add-mask::${PYPI_PASS}"; fi
+          
+          if [[ -n "${PYPI_USER:-}" && -n "${PYPI_PASS:-}" ]]; then
+            # Build authenticated URL
+            proto="${BASE_URL%%://*}"
+            rest="${BASE_URL#*://}"
+            AUTHED="${proto}://${PYPI_USER}:${PYPI_PASS}@${rest}"
+            echo "UV_INDEX_URL=${AUTHED}" >> "$GITHUB_ENV"
+            if [[ "${proto}" == "http" ]]; then
+              hostport="${rest%%/*}"
+              echo "PIP_TRUSTED_HOST=${hostport}" >> "$GITHUB_ENV"
+            fi
+          else
+            echo "UV_INDEX_URL=${BASE_URL}" >> "$GITHUB_ENV"
+            if [[ "${BASE_URL}" =~ ^http:// ]]; then
+              hostport="$(echo "${BASE_URL#*://}" | cut -d/ -f1)"
+              echo "PIP_TRUSTED_HOST=${hostport}" >> "$GITHUB_ENV"
+            fi
+          fi
+          
+          echo "UV_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
+          echo "✅ PyPI configured for uv"
+
       - name: Upload to private PyPI
         env:
           PRIVATE_PYPI_URL: ${{ inputs.pypi_url != '' && inputs.pypi_url || secrets.PRIVATE_PYPI_URL }}
