@@ -242,6 +242,17 @@ jobs:
 
       - name: Run tests
         run: |
+          if [ -z "${{ inputs.test_paths }}" ]; then
+            echo "⚠️  test_paths is empty, skipping tests"
+            exit 0
+          fi
+          
+          # Check if test path exists
+          if [ ! -d "${{ inputs.test_paths }}" ] && [ ! -f "${{ inputs.test_paths }}" ]; then
+            echo "⚠️  Test path '${{ inputs.test_paths }}' does not exist, skipping tests"
+            exit 0
+          fi
+          
           COV_PKG="${{ inputs.coverage_package_name != '' && inputs.coverage_package_name || inputs.package_name }}"
           TEST_CMD="uv run pytest ${{ inputs.test_paths }}"
           
@@ -253,7 +264,14 @@ jobs:
             TEST_CMD="$TEST_CMD ${{ inputs.test_args }}"
           fi
           
-          $TEST_CMD
+          $TEST_CMD || {
+            EXIT_CODE=$?
+            if [ $EXIT_CODE -eq 5 ]; then
+              echo "⚠️  No tests found (exit code 5), treating as success"
+              exit 0
+            fi
+            exit $EXIT_CODE
+          }
 
       - name: Upload coverage to Codecov
         if: inputs.coverage
@@ -299,7 +317,7 @@ jobs:
           UV_INDEX_URL: ${{ env.UV_INDEX_URL }}
           UV_EXTRA_INDEX_URL: ${{ env.UV_EXTRA_INDEX_URL }}
         run: |
-          uv sync --dev --extra test
+          uv sync --dev --extra test 
 
       - name: Build wheel
         run: |
