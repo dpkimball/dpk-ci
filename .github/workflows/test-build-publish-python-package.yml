@@ -242,6 +242,11 @@ jobs:
 
       - name: Run tests
         run: |
+          if [ -z "${{ inputs.test_paths }}" ]; then
+            echo "⚠️  test_paths is empty, skipping tests"
+            exit 0
+          fi
+          
           COV_PKG="${{ inputs.coverage_package_name != '' && inputs.coverage_package_name || inputs.package_name }}"
           TEST_CMD="uv run pytest ${{ inputs.test_paths }}"
           
