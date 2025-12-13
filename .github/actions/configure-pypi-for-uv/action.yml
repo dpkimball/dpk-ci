@@ -23,6 +23,12 @@ runs:
         PYPI_PASS: ${{ inputs.pypi_password }}
       run: |
         set -Eeuo pipefail
+        
+        # Helper function for URL encoding
+        urlencode() {
+          python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=''))" "$1"
+        }
+        
         if [ -z "${PYPI_URL:-}" ]; then
           echo "⚠️  PyPI URL not set; using public PyPI only"
           echo "UV_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
@@ -32,27 +38,9 @@ runs:
           exit 0
         fi
         
-        # Test connectivity to private PyPI before using it as primary index
-        # Extract host:port from URL for connectivity test
-        TEST_URL="${PYPI_URL}"
-        TEST_URL="${TEST_URL#*://}"  # Remove protocol
-        TEST_URL="${TEST_URL#*@}"   # Remove credentials if present
-        TEST_URL="${TEST_URL%%/*}"  # Remove path
-        HOST_PORT="${TEST_URL}"
-        
-        echo "Testing connectivity to private PyPI at ${HOST_PORT}..."
-        if timeout 3 bash -c "echo > /dev/tcp/${HOST_PORT//:/\/}" 2>/dev/null; then
-          echo "✅ Private PyPI is reachable, will use as primary index"
-          USE_PRIVATE_AS_PRIMARY=true
-        else
-          echo "⚠️  Private PyPI is not reachable, will use public PyPI as primary"
-          echo "   Private PyPI will still be available as extra index for packages that need it"
-          USE_PRIVATE_AS_PRIMARY=false
-        fi
-        
         # Ensure /simple/ is in the URL
         BASE_URL="${PYPI_URL}"
-        if [[ ! "$BASE_URL" =~ /simple/$ ]]; then
+        if [[ ! "$BASE_URL" =~ /simple/?$ ]]; then
           BASE_URL="${BASE_URL%/}/simple/"
         fi
         
@@ -60,38 +48,63 @@ runs:
         if [[ -n "${PYPI_USER:-}" ]]; then echo "::add-mask::${PYPI_USER}"; fi
         if [[ -n "${PYPI_PASS:-}" ]]; then echo "::add-mask::${PYPI_PASS}"; fi
         
-        # Build authenticated URL
+        # Build authenticated URL with proper URL encoding
         if [[ -n "${PYPI_USER:-}" && -n "${PYPI_PASS:-}" ]]; then
           proto="${BASE_URL%%://*}"
           rest="${BASE_URL#*://}"
-          AUTHED="${proto}://${PYPI_USER}:${PYPI_PASS}@${rest}"
-          PRIVATE_URL="${AUTHED}"
+          
+          # URL encode credentials
+          ENCODED_USER=$(urlencode "${PYPI_USER}")
+          ENCODED_PASS=$(urlencode "${PYPI_PASS}")
+          
+          # Mask encoded credentials too
+          echo "::add-mask::${ENCODED_USER}"
+          echo "::add-mask::${ENCODED_PASS}"
+          
+          PRIVATE_URL="${proto}://${ENCODED_USER}:${ENCODED_PASS}@${rest}"
+          
           if [[ "${proto}" == "http" ]]; then
-            hostport="${rest%%/*}"
-            echo "PIP_TRUSTED_HOST=${hostport}" >> "$GITHUB_ENV"
+            HOST=$(echo "${rest}" | cut -d/ -f1)
+            echo "PIP_TRUSTED_HOST=${HOST}" >> "$GITHUB_ENV"
           fi
         else
           PRIVATE_URL="${BASE_URL}"
+          
           if [[ "${BASE_URL}" =~ ^http:// ]]; then
-            hostport="$(echo "${BASE_URL#*://}" | cut -d/ -f1)"
-            echo "PIP_TRUSTED_HOST=${hostport}" >> "$GITHUB_ENV"
+            HOST=$(echo "${BASE_URL#*://}" | cut -d/ -f1)
+            echo "PIP_TRUSTED_HOST=${HOST}" >> "$GITHUB_ENV"
           fi
         fi
         
+        # Test connectivity to private PyPI (minimal check)
+        SAFE_URL="$(echo "${PRIVATE_URL}" | sed -E 's#(https?://)[^/@]+@#\1#')"
+        echo "Testing private PyPI index ${SAFE_URL}"
+        if curl -fsSI --connect-timeout 3 --max-time 5 "${PRIVATE_URL}" >/dev/null 2>&1; then
+          USE_PRIVATE_AS_PRIMARY=true
+        else
+          USE_PRIVATE_AS_PRIMARY=false
+        fi
+        
         # Configure index URLs based on connectivity
-        if [[ "${USE_PRIVATE_AS_PRIMARY:-true}" == "true" ]]; then
-          # Private PyPI is reachable - use as primary
+        if [[ "${USE_PRIVATE_AS_PRIMARY}" == "true" ]]; then
           echo "UV_INDEX_URL=${PRIVATE_URL}" >> "$GITHUB_ENV"
           echo "PIP_INDEX_URL=${PRIVATE_URL}" >> "$GITHUB_ENV"
           echo "UV_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
           echo "PIP_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
         else
-          # Private PyPI is not reachable - use public as primary, private as extra
           echo "UV_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
           echo "PIP_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
           echo "UV_EXTRA_INDEX_URL=${PRIVATE_URL}" >> "$GITHUB_ENV"
           echo "PIP_EXTRA_INDEX_URL=${PRIVATE_URL}" >> "$GITHUB_ENV"
         fi
         
+        echo ""
         echo "✅ PyPI configured for uv and pip"
-
+        echo "📋 Configuration Summary:"
+        if [[ "${USE_PRIVATE_AS_PRIMARY}" == "true" ]]; then
+          echo "   Primary Index: Private PyPI"
+          echo "   Extra Index: https://pypi.org/simple"
+        else
+          echo "   Primary Index: https://pypi.org/simple"
+          echo "   Extra Index: Private PyPI"
+        fi
