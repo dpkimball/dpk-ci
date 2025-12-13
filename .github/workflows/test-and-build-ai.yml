@@ -97,6 +97,17 @@ jobs:
           echo "  UV_INDEX_URL=${UV_INDEX_URL}"
           echo "  UV_EXTRA_INDEX_URL=${UV_EXTRA_INDEX_URL}"
           echo "Lock file exists: $([ -f uv.lock ] && echo 'yes' || echo 'no')"
+          # Ensure setuptools is available for building git dependencies
+          # Install from public PyPI first to avoid auth issues with private PyPI
+          # This is needed when building packages from git that require setuptools
+          echo "Ensuring setuptools is available for build dependencies..."
+          if [ -n "${UV_EXTRA_INDEX_URL:-}" ]; then
+            # Use extra index (public PyPI) to install setuptools
+            UV_INDEX_URL="${UV_EXTRA_INDEX_URL}" uv pip install setuptools || true
+          else
+            # If no extra index, temporarily use public PyPI for setuptools
+            UV_INDEX_URL="https://pypi.org/simple" uv pip install setuptools || true
+          fi
           # uv sync will regenerate lock file if missing, using environment variables
           # This ensures lock files don't contain hardcoded IPs (aligned with keepsake-services)
           uv sync --dev
