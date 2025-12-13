@@ -65,6 +65,13 @@ on:
         type: string
         default: 'ruff check .'
       
+      # Test configuration
+      run_test:
+        description: 'Run test job (default: true)'
+        required: false
+        type: boolean
+        default: true
+      
       # PyPI configuration
       pypi_url:
         description: 'Private PyPI URL'
@@ -178,7 +185,7 @@ jobs:
   test:
     name: Test
     needs: [lint]
-    if: always() && (needs.lint.result == 'success' || needs.lint.result == 'skipped')
+    if: inputs.run_test && always() && (needs.lint.result == 'success' || needs.lint.result == 'skipped')
     runs-on: ${{ inputs.test_runner }}
     strategy:
       matrix:
@@ -261,7 +268,7 @@ jobs:
     name: Build
     runs-on: ${{ inputs.build_runner }}
     needs: [lint, test]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && always() && (needs.lint.result == 'success' || needs.lint.result == 'skipped') && needs.test.result == 'success'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && always() && (needs.lint.result == 'success' || needs.lint.result == 'skipped') && (inputs.run_test == false || needs.test.result == 'success' || needs.test.result == 'skipped')
     defaults:
       run:
         working-directory: ${{ inputs.working_directory }}
