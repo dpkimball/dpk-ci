@@ -52,6 +52,8 @@ on:
         required: true
       PRIVATE_PYPI_PASSWORD:
         required: true
+      PAT_WORKFLOWGITACTION:
+        required: true
       GITHUB_TOKEN:
         required: false
 
