@@ -25,10 +25,12 @@ runs:
         set -Eeuo pipefail
         if [ -z "${PYPI_URL:-}" ]; then
           echo "⚠️  PyPI URL not set; using public PyPI only"
-          echo "UV_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
+          # Don't set UV_INDEX_URL - let uv use its default (public PyPI)
+          # This avoids conflicts with runner-level uv config that might have private PyPI
+          # Setting UV_EXTRA_INDEX_URL ensures fallback is available
+          echo "UV_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
           echo "PIP_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
-          echo "UV_EXTRA_INDEX_URL=" >> "$GITHUB_ENV"
-          echo "PIP_EXTRA_INDEX_URL=" >> "$GITHUB_ENV"
+          echo "PIP_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
           exit 0
         fi
         
