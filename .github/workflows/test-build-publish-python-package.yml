@@ -317,7 +317,7 @@ jobs:
           UV_INDEX_URL: ${{ env.UV_INDEX_URL }}
           UV_EXTRA_INDEX_URL: ${{ env.UV_EXTRA_INDEX_URL }}
         run: |
-          uv sync --dev --extra test
+          uv sync --dev --extra test --index-strategy unsafe-best-match
 
       - name: Build wheel
         run: |
