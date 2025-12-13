@@ -113,9 +113,13 @@ jobs:
             export UV_EXTRA_INDEX_URL="https://pypi.org/simple"
             echo "Set UV_EXTRA_INDEX_URL to public PyPI for build dependency fallback"
           fi
+          # Pre-install setuptools from public PyPI to ensure it's available for building git dependencies
+          # This is needed because uv tries to resolve build dependencies from UV_INDEX_URL first,
+          # and if the private PyPI is unreachable, it may not fall back properly
+          echo "Pre-installing setuptools from public PyPI for build dependencies..."
+          UV_INDEX_URL="${UV_EXTRA_INDEX_URL:-https://pypi.org/simple}" uv pip install setuptools || true
           # uv sync will regenerate lock file if missing, using environment variables
           # This ensures lock files don't contain hardcoded IPs (aligned with keepsake-services)
-          # uv will create venv and install setuptools from UV_EXTRA_INDEX_URL if needed for git deps
           # Install with develop extra to include pytest and other test dependencies
           uv sync --dev --extra develop
 
