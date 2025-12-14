@@ -113,7 +113,7 @@ jobs:
             export UV_EXTRA_INDEX_URL="https://pypi.org/simple"
             echo "Set UV_EXTRA_INDEX_URL to public PyPI for build dependency fallback"
           fi
-          # Create venv first if it doesn't exist
+          # Create venv first if it doesn't exist (needed for pre-installing setuptools)
           if [ ! -d ".venv" ]; then
             echo "Creating virtual environment..."
             uv venv

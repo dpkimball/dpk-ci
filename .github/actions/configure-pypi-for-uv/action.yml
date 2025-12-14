@@ -4,13 +4,13 @@ description: 'Configure UV_INDEX_URL, UV_EXTRA_INDEX_URL, PIP_INDEX_URL, and PIP
 inputs:
   pypi_url:
     description: 'Private PyPI URL'
-    required: false
+    required: true
   pypi_username:
     description: 'Private PyPI username'
-    required: false
+    required: true
   pypi_password:
     description: 'Private PyPI password'
-    required: false
+    required: true
 
 runs:
   using: composite
@@ -23,46 +23,73 @@ runs:
         PYPI_PASS: ${{ inputs.pypi_password }}
       run: |
         set -Eeuo pipefail
-        if [ -z "${PYPI_URL:-}" ]; then
-          echo "⚠️  PyPI URL not set; using public PyPI only"
-          echo "UV_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
-          echo "PIP_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
-          echo "UV_EXTRA_INDEX_URL=" >> "$GITHUB_ENV"
-          echo "PIP_EXTRA_INDEX_URL=" >> "$GITHUB_ENV"
-          exit 0
-        fi
+        
+        # Helper function for URL encoding
+        urlencode() {
+          python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=''))" "$1"
+        }
         
         # Ensure /simple/ is in the URL
         BASE_URL="${PYPI_URL}"
-        if [[ ! "$BASE_URL" =~ /simple/$ ]]; then
+        if [[ ! "$BASE_URL" =~ /simple/?$ ]]; then
           BASE_URL="${BASE_URL%/}/simple/"
         fi
         
         # Mask credentials in logs
-        if [[ -n "${PYPI_USER:-}" ]]; then echo "::add-mask::${PYPI_USER}"; fi
-        if [[ -n "${PYPI_PASS:-}" ]]; then echo "::add-mask::${PYPI_PASS}"; fi
+        echo "::add-mask::${PYPI_USER}"
+        echo "::add-mask::${PYPI_PASS}"
         
-        if [[ -n "${PYPI_USER:-}" && -n "${PYPI_PASS:-}" ]]; then
-          # Build authenticated URL
-          proto="${BASE_URL%%://*}"
-          rest="${BASE_URL#*://}"
-          AUTHED="${proto}://${PYPI_USER}:${PYPI_PASS}@${rest}"
-          echo "UV_INDEX_URL=${AUTHED}" >> "$GITHUB_ENV"
-          echo "PIP_INDEX_URL=${AUTHED}" >> "$GITHUB_ENV"
-          if [[ "${proto}" == "http" ]]; then
-            hostport="${rest%%/*}"
-            echo "PIP_TRUSTED_HOST=${hostport}" >> "$GITHUB_ENV"
-          fi
-        else
-          echo "UV_INDEX_URL=${BASE_URL}" >> "$GITHUB_ENV"
-          echo "PIP_INDEX_URL=${BASE_URL}" >> "$GITHUB_ENV"
-          if [[ "${BASE_URL}" =~ ^http:// ]]; then
-            hostport="$(echo "${BASE_URL#*://}" | cut -d/ -f1)"
-            echo "PIP_TRUSTED_HOST=${hostport}" >> "$GITHUB_ENV"
-          fi
+        # Build authenticated URL with proper URL encoding
+        proto="${BASE_URL%%://*}"
+        rest="${BASE_URL#*://}"
+        
+        # URL encode credentials
+        ENCODED_USER=$(urlencode "${PYPI_USER}")
+        ENCODED_PASS=$(urlencode "${PYPI_PASS}")
+        
+        # Mask encoded credentials too
+        echo "::add-mask::${ENCODED_USER}"
+        echo "::add-mask::${ENCODED_PASS}"
+        
+        PRIVATE_URL="${proto}://${ENCODED_USER}:${ENCODED_PASS}@${rest}"
+        
+        if [[ "${proto}" == "http" ]]; then
+          HOST=$(echo "${rest}" | cut -d/ -f1)
+          echo "PIP_TRUSTED_HOST=${HOST}" >> "$GITHUB_ENV"
         fi
         
+        # Test connectivity to private PyPI - MUST be reachable for builds to succeed
+        SAFE_URL="$(echo "${PRIVATE_URL}" | sed -E 's#(https?://)[^/@]+@#\1#')"
+        echo "Testing connectivity to private PyPI at ${SAFE_URL}..."
+        
+        if ! command -v curl >/dev/null 2>&1; then
+          echo "❌ Error: curl is not available, cannot verify PyPI connectivity"
+          exit 1
+        fi
+        
+        # Test with HEAD request first (faster), fall back to GET if HEAD not supported
+        if curl -fsSI --connect-timeout 3 --max-time 5 "${PRIVATE_URL}" >/dev/null 2>&1; then
+          echo "✅ Private PyPI is reachable"
+        elif curl -fsS --connect-timeout 3 --max-time 5 "${PRIVATE_URL}" >/dev/null 2>&1; then
+          echo "✅ Private PyPI is reachable (HEAD not supported, GET succeeded)"
+        else
+          echo "❌ Error: Private PyPI at ${SAFE_URL} is unreachable"
+          echo "   This is a critical failure - vital packages cannot be retrieved"
+          echo "   Please verify:"
+          echo "   - The QA PyPI server is running"
+          echo "   - Network connectivity between GitHub Actions and the PyPI server"
+          echo "   - Repository secrets are correctly configured (PYPI_URL, PYPI_USERNAME, PYPI_PASSWORD)"
+          exit 1
+        fi
+        
+        # Configure index URLs - private PyPI as primary, public as fallback
+        echo "UV_INDEX_URL=${PRIVATE_URL}" >> "$GITHUB_ENV"
+        echo "PIP_INDEX_URL=${PRIVATE_URL}" >> "$GITHUB_ENV"
         echo "UV_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
         echo "PIP_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
+        
+        echo ""
         echo "✅ PyPI configured for uv and pip"
-
+        echo "📋 Configuration Summary:"
+        echo "   Primary Index: Private PyPI (${SAFE_URL})"
+        echo "   Extra Index: https://pypi.org/simple"
