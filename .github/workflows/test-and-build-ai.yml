@@ -113,6 +113,11 @@ jobs:
             export UV_EXTRA_INDEX_URL="https://pypi.org/simple"
             echo "Set UV_EXTRA_INDEX_URL to public PyPI for build dependency fallback"
           fi
+          # Create venv first if it doesn't exist (needed for pre-installing setuptools)
+          if [ ! -d ".venv" ]; then
+            echo "Creating virtual environment..."
+            uv venv
+          fi
           # Pre-install setuptools from public PyPI to ensure it's available for building git dependencies
           # This is needed because uv tries to resolve build dependencies from UV_INDEX_URL first,
           # and if the private PyPI is unreachable, it may not fall back properly
@@ -121,7 +126,8 @@ jobs:
           # uv sync will regenerate lock file if missing, using environment variables
           # This ensures lock files don't contain hardcoded IPs (aligned with keepsake-services)
           # Install with develop extra to include pytest and other test dependencies
-          uv sync --dev --extra develop
+          # Use explicit index flags to ensure both indexes are searched
+          uv sync --dev --extra develop --index-url "${UV_INDEX_URL}" --extra-index-url "${UV_EXTRA_INDEX_URL}"
 
       - name: Run tests
         run: uv run pytest ${{ inputs.test_dir }} -v
