@@ -126,9 +126,12 @@ jobs:
           # uv sync will regenerate lock file if missing, using environment variables
           # This ensures lock files don't contain hardcoded IPs (aligned with keepsake-services)
           # Install with develop extra to include pytest and other test dependencies
-          uv sync --dev --extra develop
+          # Use explicit index flags to ensure both indexes are searched
+          uv sync --dev --extra develop --index-url "${UV_INDEX_URL}" --extra-index-url "${UV_EXTRA_INDEX_URL}"
 
       - name: Run tests
+        env:
+          HUGGINGFACE_HUB_TOKEN: ${{ secrets.HUGGINGFACE_HUB_TOKEN }}
         run: uv run pytest ${{ inputs.test_dir }} -v
 
   build:
