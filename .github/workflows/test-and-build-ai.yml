@@ -130,6 +130,8 @@ jobs:
           uv sync --dev --extra develop --index-url "${UV_INDEX_URL}" --extra-index-url "${UV_EXTRA_INDEX_URL}"
 
       - name: Run tests
+        env:
+          HUGGINGFACE_HUB_TOKEN: ${{ secrets.HUGGINGFACE_HUB_TOKEN }}
         run: uv run pytest ${{ inputs.test_dir }} -v
 
   build:
