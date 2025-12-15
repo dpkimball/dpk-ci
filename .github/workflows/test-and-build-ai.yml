@@ -142,7 +142,7 @@ jobs:
       # This allows each repo to install whatever test dependencies they need
       # Example: text-decipher can install spacy models, other repos can install their own deps
       - name: Setup test dependencies (delegate to repo)
-        if: ${{ inputs.setup_test_dependencies_action != '' }}
+        if: inputs.setup_test_dependencies_action != ''
         uses: ${{ inputs.setup_test_dependencies_action }}
         with:
           working_dir: ${{ inputs.working_dir }}
