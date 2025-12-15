@@ -166,22 +166,25 @@ jobs:
             # On push to master, try to find the merged PR for this SHA
             SHORT_SHA="${GITHUB_SHA:0:7}"
             echo "Current SHA: $GITHUB_SHA (short: $SHORT_SHA)"
-            # Use GitHub API to find merged PRs - search by merge commit SHA
-            # First try to find PRs merged with this exact SHA
-            MERGED_PR_DATA=$(gh pr list --state merged --limit 100 --json number,mergeCommit,headRefOid --jq ".[] | select(.mergeCommit.oid == \"$GITHUB_SHA\")" | head -1)
-            if [ -z "$MERGED_PR_DATA" ]; then
-              # Fallback: search by head SHA (the commit that was merged)
-              MERGED_PR_DATA=$(gh pr list --state merged --limit 100 --json number,mergeCommit,headRefOid --jq ".[] | select(.headRefOid == \"$GITHUB_SHA\")" | head -1)
-            fi
-            if [ -n "$MERGED_PR_DATA" ]; then
-              PR_NUM=$(echo "$MERGED_PR_DATA" | jq -r '.number')
-              PR_HEAD_SHA=$(echo "$MERGED_PR_DATA" | jq -r '.headRefOid')
-              PR_HEAD_SHORT_SHA="${PR_HEAD_SHA:0:7}"
-              # PR image tag uses the PR's head SHA (not the merge commit SHA)
-              SOURCE_IMAGE="${{ inputs.docker_registry }}/${{ github.repository_owner }}/${{ inputs.image_name }}:pr-${PR_NUM}-${PR_HEAD_SHORT_SHA}"
-              echo "✅ Found merged PR #${PR_NUM} (head SHA: ${PR_HEAD_SHORT_SHA})"
-              echo "source_pr_image=${SOURCE_IMAGE}" >> $GITHUB_OUTPUT
-              echo "source_pr_number=${PR_NUM}" >> $GITHUB_OUTPUT
+            # Use GitHub API to find PRs associated with this commit SHA
+            # This is more reliable than searching through PR list
+            PR_DATA=$(gh api repos/${{ github.repository }}/commits/${GITHUB_SHA}/pulls --jq '.[0]' 2>/dev/null || echo 'null')
+            if [ "$PR_DATA" != "null" ] && [ -n "$PR_DATA" ]; then
+              PR_NUM=$(echo "$PR_DATA" | jq -r '.number // empty')
+              PR_HEAD_SHA=$(echo "$PR_DATA" | jq -r '.head.sha // empty')
+              PR_STATE=$(echo "$PR_DATA" | jq -r '.state // empty')
+              if [ -n "$PR_NUM" ] && [ -n "$PR_HEAD_SHA" ] && [ "$PR_STATE" = "closed" ]; then
+                PR_HEAD_SHORT_SHA="${PR_HEAD_SHA:0:7}"
+                # PR image tag uses the PR's head SHA (not the merge commit SHA)
+                SOURCE_IMAGE="${{ inputs.docker_registry }}/${{ github.repository_owner }}/${{ inputs.image_name }}:pr-${PR_NUM}-${PR_HEAD_SHORT_SHA}"
+                echo "✅ Found merged PR #${PR_NUM} (head SHA: ${PR_HEAD_SHORT_SHA})"
+                echo "source_pr_image=${SOURCE_IMAGE}" >> $GITHUB_OUTPUT
+                echo "source_pr_number=${PR_NUM}" >> $GITHUB_OUTPUT
+              else
+                echo "⚠️  PR found but not in expected state (num: ${PR_NUM}, state: ${PR_STATE}) - will build normally"
+                echo "source_pr_image=" >> $GITHUB_OUTPUT
+                echo "source_pr_number=" >> $GITHUB_OUTPUT
+              fi
             else
               echo "⚠️  No merged PR found for this SHA - will build normally"
               echo "source_pr_image=" >> $GITHUB_OUTPUT
