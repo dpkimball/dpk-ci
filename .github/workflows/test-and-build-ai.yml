@@ -137,10 +137,16 @@ jobs:
           # Install with develop extra to include pytest and other test dependencies
           # Use explicit index flags to ensure both indexes are searched
           uv sync --dev --extra develop --index-url "${UV_INDEX_URL}" --extra-index-url "${UV_EXTRA_INDEX_URL}"
-          # Download spacy model if spacy is installed (for repos that use it)
-          # This avoids runtime downloads in pods - model is baked into Docker image
-          # Use uv pip install with direct wheel URL (spacy download requires pip which isn't in uv venv)
-          uv pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1-py3-none-any.whl 2>/dev/null || echo "⚠️  Spacy model download skipped (spacy not installed or model already present)"
+
+      # Delegate to repo-specific test setup (if provided)
+      # This allows each repo to install whatever test dependencies they need
+      # Example: text-decipher can install spacy models, other repos can install their own deps
+      - name: Setup test dependencies (delegate to repo)
+        if: inputs.setup_test_dependencies_action != ''
+        uses: ${{ inputs.setup_test_dependencies_action }}
+        with:
+          working_dir: ${{ inputs.working_dir }}
+        continue-on-error: true
 
       # Delegate to repo-specific test setup (if provided)
       # This allows each repo to install whatever test dependencies they need
