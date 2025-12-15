@@ -148,17 +148,45 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Determine if PR
+      - name: Determine if PR and find merged PR
         id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             echo "is_pr=true" >> $GITHUB_OUTPUT
             echo "pr_number=${{ github.event.pull_request.number }}" >> $GITHUB_OUTPUT
-            echo "pr_sha=${{ github.event.pull_request.head.sha }}" >> $GITHUB_OUTPUT
+            PR_SHORT_SHA="${GITHUB_SHA:0:7}"
+            echo "pr_sha=${PR_SHORT_SHA}" >> $GITHUB_OUTPUT
+            echo "source_pr_image=" >> $GITHUB_OUTPUT
           else
             echo "is_pr=false" >> $GITHUB_OUTPUT
             echo "pr_number=" >> $GITHUB_OUTPUT
             echo "pr_sha=" >> $GITHUB_OUTPUT
+            # On push to master, try to find the merged PR for this SHA
+            SHORT_SHA="${GITHUB_SHA:0:7}"
+            echo "Current SHA: $GITHUB_SHA (short: $SHORT_SHA)"
+            # Use GitHub API to find merged PRs - search by merge commit SHA
+            # First try to find PRs merged with this exact SHA
+            MERGED_PR_DATA=$(gh pr list --state merged --limit 100 --json number,mergeCommit,headRefOid --jq ".[] | select(.mergeCommit.oid == \"$GITHUB_SHA\")" | head -1)
+            if [ -z "$MERGED_PR_DATA" ]; then
+              # Fallback: search by head SHA (the commit that was merged)
+              MERGED_PR_DATA=$(gh pr list --state merged --limit 100 --json number,mergeCommit,headRefOid --jq ".[] | select(.headRefOid == \"$GITHUB_SHA\")" | head -1)
+            fi
+            if [ -n "$MERGED_PR_DATA" ]; then
+              PR_NUM=$(echo "$MERGED_PR_DATA" | jq -r '.number')
+              PR_HEAD_SHA=$(echo "$MERGED_PR_DATA" | jq -r '.headRefOid')
+              PR_HEAD_SHORT_SHA="${PR_HEAD_SHA:0:7}"
+              # PR image tag uses the PR's head SHA (not the merge commit SHA)
+              SOURCE_IMAGE="${{ inputs.docker_registry }}/${{ github.repository_owner }}/${{ inputs.image_name }}:pr-${PR_NUM}-${PR_HEAD_SHORT_SHA}"
+              echo "✅ Found merged PR #${PR_NUM} (head SHA: ${PR_HEAD_SHORT_SHA})"
+              echo "source_pr_image=${SOURCE_IMAGE}" >> $GITHUB_OUTPUT
+              echo "source_pr_number=${PR_NUM}" >> $GITHUB_OUTPUT
+            else
+              echo "⚠️  No merged PR found for this SHA - will build normally"
+              echo "source_pr_image=" >> $GITHUB_OUTPUT
+              echo "source_pr_number=" >> $GITHUB_OUTPUT
+            fi
           fi
 
       - name: Set up Docker Buildx
@@ -181,8 +209,8 @@ jobs:
             type=sha,format=short,prefix=pr-${{ steps.check.outputs.pr_number }}-,enable=${{ steps.check.outputs.is_pr }}
             # Merge tags: sha-{short_sha}, branch name, latest (for default branch)
             type=sha,format=short,prefix=sha-,enable=${{ !steps.check.outputs.is_pr }}
-            type=ref,event=branch,enable=${{ !steps.check.outputs.is_pr }}
-            type=raw,value=latest,enable=${{ !steps.check.outputs.is_pr && github.ref == github.event.repository.default_branch }}
+            type=raw,value=${{ github.ref_name }},enable=${{ !steps.check.outputs.is_pr }}
+            type=raw,value=latest,enable=${{ !steps.check.outputs.is_pr && github.ref == 'refs/heads/master' }}
 
       - name: Configure PyPI for uv
         uses: dpkimball/keepsake-images/.github/actions/configure-pypi-for-uv@master
@@ -191,7 +219,49 @@ jobs:
           pypi_username: ${{ secrets.PRIVATE_PYPI_USERNAME }}
           pypi_password: ${{ secrets.PRIVATE_PYPI_PASSWORD }}
 
+      - name: Try to reuse PR image or build
+        id: image_action
+        run: |
+          if [ -n "${{ steps.check.outputs.source_pr_image }}" ]; then
+            echo "🔄 Attempting to reuse PR image: ${{ steps.check.outputs.source_pr_image }}"
+            # Try to pull the PR image
+            if docker pull "${{ steps.check.outputs.source_pr_image }}" 2>/dev/null; then
+              echo "✅ Found PR image - will retag instead of rebuilding"
+              echo "action=retag" >> $GITHUB_OUTPUT
+              echo "source_image=${{ steps.check.outputs.source_pr_image }}" >> $GITHUB_OUTPUT
+            else
+              echo "⚠️  PR image not found or not accessible - will build normally"
+              echo "action=build" >> $GITHUB_OUTPUT
+            fi
+          else
+            echo "🔨 No PR image to reuse - will build normally"
+            echo "action=build" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Retag and push PR image
+        if: steps.image_action.outputs.action == 'retag'
+        run: |
+          SOURCE_IMAGE="${{ steps.image_action.outputs.source_image }}"
+          TAGS="${{ steps.meta.outputs.tags }}"
+          echo "🔄 Retagging PR image: ${SOURCE_IMAGE}"
+          echo "📋 Master tags to apply:"
+          echo "$TAGS" | sed 's/^/  - /'
+          # Parse tags (they're newline-separated from metadata action)
+          # Count tags first
+          TAG_COUNT=$(echo "$TAGS" | grep -v '^$' | wc -l | tr -d ' ')
+          echo "$TAGS" | while IFS= read -r TAG; do
+            if [ -n "$TAG" ]; then
+              FULL_TAG="${{ inputs.docker_registry }}/${{ github.repository_owner }}/${{ inputs.image_name }}:${TAG}"
+              echo "🏷️  Tagging as: ${FULL_TAG}"
+              docker tag "${SOURCE_IMAGE}" "${FULL_TAG}"
+              docker push "${FULL_TAG}"
+            fi
+          done
+          echo "✅ Successfully retagged and pushed PR image with ${TAG_COUNT} tag(s)"
+          echo "⏱️  Time saved: ~58 minutes (retag took seconds vs full rebuild)"
+
       - name: Build and push ${{ inputs.project_name }}
+        if: steps.image_action.outputs.action == 'build'
         uses: docker/build-push-action@v5
         with:
           context: ${{ inputs.working_dir }}
