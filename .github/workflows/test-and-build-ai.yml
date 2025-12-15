@@ -142,10 +142,18 @@ jobs:
       # This allows each repo to install whatever test dependencies they need
       # Example: text-decipher can install spacy models, other repos can install their own deps
       - name: Setup test dependencies (delegate to repo)
-        if: inputs.setup_test_dependencies_action != ''
-        uses: ${{ inputs.setup_test_dependencies_action }}
-        with:
-          working_dir: ${{ inputs.working_dir }}
+        if: ${{ inputs.setup_test_dependencies_action != '' && inputs.setup_test_dependencies_action != null }}
+        shell: bash
+        working-directory: ${{ inputs.working_dir }}
+        run: |
+          # Execute the repo's custom setup script if it exists
+          SETUP_SCRIPT="${{ inputs.setup_test_dependencies_action }}/setup.sh"
+          if [ -f "$SETUP_SCRIPT" ]; then
+            echo "Running custom test setup from $SETUP_SCRIPT"
+            bash "$SETUP_SCRIPT"
+          else
+            echo "⚠️  Setup script not found at $SETUP_SCRIPT, skipping"
+          fi
         continue-on-error: true
 
       - name: Run tests
