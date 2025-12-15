@@ -206,11 +206,11 @@ jobs:
           images: ${{ inputs.docker_registry }}/${{ github.repository_owner }}/${{ inputs.image_name }}
           tags: |
             # PR tags: pr-{number}-{short_sha} (e.g., pr-123-a1b2c3d)
-            type=sha,format=short,prefix=pr-${{ steps.check.outputs.pr_number }}-,enable=${{ steps.check.outputs.is_pr }}
+            type=sha,format=short,prefix=pr-${{ steps.check.outputs.pr_number }}-,enable=${{ steps.check.outputs.is_pr == 'true' }}
             # Merge tags: sha-{short_sha}, branch name, latest (for default branch)
-            type=sha,format=short,prefix=sha-,enable=${{ !steps.check.outputs.is_pr }}
-            type=raw,value=${{ github.ref_name }},enable=${{ !steps.check.outputs.is_pr }}
-            type=raw,value=latest,enable=${{ !steps.check.outputs.is_pr && github.ref == 'refs/heads/master' }}
+            type=sha,format=short,prefix=sha-,enable=${{ steps.check.outputs.is_pr != 'true' }}
+            type=raw,value=${{ github.ref_name }},enable=${{ steps.check.outputs.is_pr != 'true' }}
+            type=raw,value=latest,enable=${{ steps.check.outputs.is_pr != 'true' && github.ref == 'refs/heads/master' }}
 
       - name: Configure PyPI for uv
         uses: dpkimball/keepsake-images/.github/actions/configure-pypi-for-uv@master
