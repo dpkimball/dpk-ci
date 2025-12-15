@@ -128,6 +128,9 @@ jobs:
           # Install with develop extra to include pytest and other test dependencies
           # Use explicit index flags to ensure both indexes are searched
           uv sync --dev --extra develop --index-url "${UV_INDEX_URL}" --extra-index-url "${UV_EXTRA_INDEX_URL}"
+          # Download spacy model if spacy is installed (for repos that use it)
+          # This avoids runtime downloads in pods - model is baked into Docker image
+          uv run python -m spacy download en_core_web_sm 2>/dev/null || echo "⚠️  Spacy model download skipped (spacy not installed or model already present)"
 
       - name: Run tests
         env:
