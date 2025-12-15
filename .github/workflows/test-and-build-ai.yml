@@ -130,7 +130,8 @@ jobs:
           uv sync --dev --extra develop --index-url "${UV_INDEX_URL}" --extra-index-url "${UV_EXTRA_INDEX_URL}"
           # Download spacy model if spacy is installed (for repos that use it)
           # This avoids runtime downloads in pods - model is baked into Docker image
-          uv run python -m spacy download en_core_web_sm 2>/dev/null || echo "⚠️  Spacy model download skipped (spacy not installed or model already present)"
+          # Use uv pip install with direct wheel URL (spacy download requires pip which isn't in uv venv)
+          uv pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1-py3-none-any.whl 2>/dev/null || echo "⚠️  Spacy model download skipped (spacy not installed or model already present)"
 
       - name: Run tests
         env:
