@@ -44,6 +44,15 @@ on:
         required: false
         type: string
         default: 'self-hosted'
+      
+      # Optional: Custom test setup action (delegate pattern)
+      # Repos can define their own setup action (e.g., .github/actions/setup-test-dependencies/action.yml)
+      # This allows each repo to install whatever test dependencies they need
+      setup_test_dependencies_action:
+        description: 'Path to custom setup action for test dependencies (e.g., ./.github/actions/setup-test-dependencies)'
+        required: false
+        type: string
+        default: ''
 
     secrets:
       PRIVATE_PYPI_URL:
@@ -128,6 +137,16 @@ jobs:
           # Install with develop extra to include pytest and other test dependencies
           # Use explicit index flags to ensure both indexes are searched
           uv sync --dev --extra develop --index-url "${UV_INDEX_URL}" --extra-index-url "${UV_EXTRA_INDEX_URL}"
+
+      # Delegate to repo-specific test setup (if provided)
+      # This allows each repo to install whatever test dependencies they need
+      # Example: text-decipher can install spacy models, other repos can install their own deps
+      - name: Setup test dependencies (delegate to repo)
+        if: inputs.setup_test_dependencies_action != ''
+        uses: ${{ inputs.setup_test_dependencies_action }}
+        with:
+          working_dir: ${{ inputs.working_dir }}
+        continue-on-error: true
 
       - name: Run tests
         env:
