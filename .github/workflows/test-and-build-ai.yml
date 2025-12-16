@@ -105,12 +105,14 @@ jobs:
           UV_INDEX_URL: ${{ env.UV_INDEX_URL }}
           UV_EXTRA_INDEX_URL: ${{ env.UV_EXTRA_INDEX_URL }}
         run: |
-          # Check and regenerate lock file if it contains old IP (192.168.86.23)
+          # Check and regenerate lock file if it contains hardcoded IPs or localhost URLs
           # Aligned with keepsake approach: lock files are committed but must not contain hardcoded IPs
-          if [ -f uv.lock ] && grep -q "192.168.86.23" uv.lock 2>/dev/null; then
-            echo "⚠️  Lock file contains old IP (192.168.86.23), regenerating..."
-            rm -f uv.lock
-            echo "✅ Lock file deleted - will be regenerated with current environment"
+          if [ -f uv.lock ]; then
+            if grep -qE "192\.168\.|localhost:|127\.0\.0\.1" uv.lock 2>/dev/null; then
+              echo "⚠️  Lock file contains hardcoded IP or localhost URL, regenerating..."
+              rm -f uv.lock
+              echo "✅ Lock file deleted - will be regenerated with current environment"
+            fi
           fi
           echo "Current environment:"
           echo "  UV_INDEX_URL=${UV_INDEX_URL}"
