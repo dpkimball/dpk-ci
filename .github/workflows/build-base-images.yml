@@ -122,8 +122,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Calculate dependency hash
-        id: deps_hash
+      - name: Calculate dependency hash and date
+        id: version_tags
         run: |
           # Calculate hash of dependency files to create version tag
           if [ -f base-images/dagster/pyproject.toml ]; then
@@ -134,6 +134,10 @@ jobs:
             echo "⚠️  pyproject.toml not found, using SHA"
             echo "hash=${{ github.sha }}" >> $GITHUB_OUTPUT
           fi
+          # Calculate date-based tag
+          DATE_TAG=$(date +%Y%m%d)
+          echo "date_tag=$DATE_TAG" >> $GITHUB_OUTPUT
+          echo "✅ Date tag: $DATE_TAG"
 
       - name: Build and push Dagster base image
         uses: docker/build-push-action@v6
@@ -145,8 +149,8 @@ jobs:
           tags: |
             ${{ env.IMAGE_REPO_DAGSTER_BASE }}:latest
             ${{ env.IMAGE_REPO_DAGSTER_BASE }}:sha-${{ github.sha }}
-            ${{ env.IMAGE_REPO_DAGSTER_BASE }}:deps-${{ steps.deps_hash.outputs.hash }}
-            ${{ env.IMAGE_REPO_DAGSTER_BASE }}:$(date +%Y%m%d)
+            ${{ env.IMAGE_REPO_DAGSTER_BASE }}:deps-${{ steps.version_tags.outputs.hash }}
+            ${{ env.IMAGE_REPO_DAGSTER_BASE }}:${{ steps.version_tags.outputs.date_tag }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: false
