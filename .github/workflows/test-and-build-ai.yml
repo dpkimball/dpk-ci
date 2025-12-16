@@ -227,7 +227,7 @@ jobs:
         with:
           registry: ${{ inputs.docker_registry }}
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          password: ${{ secrets.PAT_WORKFLOWGITACTION }}
 
       - name: Extract metadata
         id: meta
