@@ -51,6 +51,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 ENV PYTHONPATH=/app
 
+# Set DAGSTER_HOME to a default location
+# This can be overridden at runtime via environment variables
+ENV DAGSTER_HOME=/tmp/dagster_home
+
 # This base image contains all Dagster dependencies but no application code
 # The actual Dockerfile will copy code and sync the project on top of this
 
