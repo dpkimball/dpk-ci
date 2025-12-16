@@ -229,6 +229,34 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.PAT_WORKFLOWGITACTION }}
 
+      - name: Get latest base image SHA
+        id: base_image
+        run: |
+          # Get the latest SHA tag for the base image from GHCR
+          # This ensures reproducible builds by pinning to a specific base image version
+          BASE_IMAGE_NAME="keepsake-fastapi"
+          BASE_IMAGE_REPO="${{ inputs.docker_registry }}/${{ github.repository_owner }}/${BASE_IMAGE_NAME}"
+          
+          # Query GHCR for the latest SHA tag (tags are prefixed with 'sha-')
+          # Use gh CLI to list tags and find the most recent sha-* tag
+          LATEST_SHA_TAG=$(gh api \
+            -H "Accept: application/vnd.github+json" \
+            "https://ghcr.io/v2/${{ github.repository_owner }}/${BASE_IMAGE_NAME}/tags/list" \
+            2>/dev/null | \
+            jq -r '.tags[] | select(startswith("sha-")) | .' | \
+            sort -r | head -1 || echo "")
+          
+          if [ -n "$LATEST_SHA_TAG" ]; then
+            BASE_IMAGE_TAG="${BASE_IMAGE_REPO}:${LATEST_SHA_TAG}"
+            echo "✅ Using base image with SHA tag: ${BASE_IMAGE_TAG}"
+          else
+            # Fallback to latest if no SHA tags found
+            BASE_IMAGE_TAG="${BASE_IMAGE_REPO}:latest"
+            echo "⚠️  No SHA tags found, using latest: ${BASE_IMAGE_TAG}"
+          fi
+          
+          echo "base_image=${BASE_IMAGE_TAG}" >> $GITHUB_OUTPUT
+
       - name: Extract metadata
         id: meta
         uses: docker/metadata-action@v5
@@ -300,6 +328,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
+            BASE_IMAGE=${{ steps.base_image.outputs.base_image }}
             PIP_INDEX_URL=${{ env.PIP_INDEX_URL }}
             PIP_EXTRA_INDEX_URL=${{ env.PIP_EXTRA_INDEX_URL }}
             UV_INDEX_URL=${{ env.UV_INDEX_URL }}
