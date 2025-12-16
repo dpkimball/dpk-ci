@@ -195,11 +195,16 @@ jobs:
             echo "Current SHA: $GITHUB_SHA (short: $SHORT_SHA)"
             # Use GitHub API to find PRs associated with this commit SHA
             # This is more reliable than searching through PR list
-            PR_DATA=$(gh api repos/${{ github.repository }}/commits/${GITHUB_SHA}/pulls --jq '.[0]' 2>/dev/null || echo 'null')
-            if [ "$PR_DATA" != "null" ] && [ -n "$PR_DATA" ]; then
+            # Handle empty arrays by checking length first
+            PR_DATA=$(gh api repos/${{ github.repository }}/commits/${GITHUB_SHA}/pulls --jq 'if length > 0 then .[0] else null end' 2>&1)
+            PR_API_EXIT=$?
+            echo "API call exit code: $PR_API_EXIT"
+            echo "API response (first 200 chars): ${PR_DATA:0:200}"
+            if [ $PR_API_EXIT -eq 0 ] && [ "$PR_DATA" != "null" ] && [ -n "$PR_DATA" ] && [ "$PR_DATA" != "" ]; then
               PR_NUM=$(echo "$PR_DATA" | jq -r '.number // empty')
               PR_HEAD_SHA=$(echo "$PR_DATA" | jq -r '.head.sha // empty')
               PR_STATE=$(echo "$PR_DATA" | jq -r '.state // empty')
+              echo "Debug: PR_NUM=${PR_NUM}, PR_HEAD_SHA=${PR_HEAD_SHA}, PR_STATE=${PR_STATE}"
               if [ -n "$PR_NUM" ] && [ -n "$PR_HEAD_SHA" ] && [ "$PR_STATE" = "closed" ]; then
                 PR_HEAD_SHORT_SHA="${PR_HEAD_SHA:0:7}"
                 # PR image tag uses the PR's head SHA (not the merge commit SHA)
