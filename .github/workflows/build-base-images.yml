@@ -120,6 +120,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Calculate dependency hash
+        id: deps_hash
+        run: |
+          # Calculate hash of dependency files to create version tag
+          if [ -f base-images/dagster/pyproject.toml ]; then
+            HASH=$(sha256sum base-images/dagster/pyproject.toml | cut -d' ' -f1 | cut -c1-12)
+            echo "hash=$HASH" >> $GITHUB_OUTPUT
+            echo "✅ Dependency hash: $HASH"
+          else
+            echo "⚠️  pyproject.toml not found, using SHA"
+            echo "hash=${{ github.sha }}" >> $GITHUB_OUTPUT
+          fi
+
       - name: Build and push Dagster base image
         uses: docker/build-push-action@v6
         with:
@@ -130,6 +143,8 @@ jobs:
           tags: |
             ${{ env.IMAGE_REPO_DAGSTER_BASE }}:latest
             ${{ env.IMAGE_REPO_DAGSTER_BASE }}:sha-${{ github.sha }}
+            ${{ env.IMAGE_REPO_DAGSTER_BASE }}:deps-${{ steps.deps_hash.outputs.hash }}
+            ${{ env.IMAGE_REPO_DAGSTER_BASE }}:$(date +%Y%m%d)
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: false
