@@ -262,6 +262,7 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ inputs.docker_registry }}/${{ github.repository_owner }}/${{ inputs.image_name }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           tags: |
             # PR tags: pr-{number}-{short_sha} (e.g., pr-123-a1b2c3d)
             type=sha,format=short,prefix=pr-${{ steps.check.outputs.pr_number }}-,enable=${{ steps.check.outputs.is_pr == 'true' }}
