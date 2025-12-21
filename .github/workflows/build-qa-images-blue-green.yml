@@ -1,0 +1,297 @@
+name: Build QA Images (Blue/Green) - Reusable
+
+# Reusable workflow for building Docker images with blue/green deployment support
+# Creates images tagged for QA environments: qa-blue, qa-green, qa-latest
+#
+# Used by: keepsake, dpk-dashboard, and other services that need blue/green deployments
+
+on:
+  workflow_call:
+    inputs:
+      # Image configuration
+      backend_image_name:
+        description: 'Backend image name (e.g., keepsake-backend, dpk-dashboard-backend)'
+        required: true
+        type: string
+      frontend_image_name:
+        description: 'Frontend image name (e.g., keepsake-frontend, dpk-dashboard-frontend)'
+        required: true
+        type: string
+      
+      # Build context paths
+      backend_context:
+        description: 'Backend build context path (default: ./backend)'
+        required: false
+        type: string
+        default: './backend'
+      frontend_context:
+        description: 'Frontend build context path (default: ./frontend)'
+        required: false
+        type: string
+        default: './frontend'
+      
+      # Environment selection
+      environment:
+        description: 'QA Environment (blue, green, or both)'
+        required: false
+        type: string
+        default: 'blue'
+      tag_suffix:
+        description: 'Additional tag suffix (optional)'
+        required: false
+        type: string
+        default: ''
+      
+      # Docker registry
+      registry:
+        description: 'Docker registry (default: ghcr.io)'
+        required: false
+        type: string
+        default: 'ghcr.io'
+      registry_owner:
+        description: 'Registry owner/namespace (default: github.repository_owner)'
+        required: false
+        type: string
+        default: ''
+      
+      # Runner configuration
+      runner:
+        description: 'Runner type (default: self-hosted)'
+        required: false
+        type: string
+        default: 'self-hosted'
+      
+      # Build arguments (optional JSON string)
+      backend_build_args:
+        description: 'Backend build args as JSON string (optional)'
+        required: false
+        type: string
+        default: '{}'
+      frontend_build_args:
+        description: 'Frontend build args as JSON string (optional)'
+        required: false
+        type: string
+        default: '{}'
+    
+    secrets:
+      PAT_WORKFLOWGITACTION:
+        required: true
+      PRIVATE_PYPI_URL:
+        required: false
+      PRIVATE_PYPI_USERNAME:
+        required: false
+      PRIVATE_PYPI_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-qa-images:
+    runs-on: ${{ inputs.runner }}
+    outputs:
+      backend_tags: ${{ steps.backend-tags.outputs.tags }}
+      frontend_tags: ${{ steps.frontend-tags.outputs.tags }}
+      short: ${{ steps.sha.outputs.short }}
+      environment: ${{ steps.qa-tags.outputs.environment }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: true
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          fetch-depth: 0
+          clean: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+
+      - name: Install uv (with cache)
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Configure PyPI
+        if: ${{ secrets.PRIVATE_PYPI_URL != '' }}
+        env:
+          QA_URL:  ${{ secrets.PRIVATE_PYPI_URL }}
+          QA_USER: ${{ secrets.PRIVATE_PYPI_USERNAME }}
+          QA_PASS: ${{ secrets.PRIVATE_PYPI_PASSWORD }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ -z "${QA_URL:-}" ]]; then
+            echo "⚠️  PRIVATE_PYPI_URL not set, using public PyPI only"
+            exit 0
+          fi
+          # Ensure URL ends with /simple/ if not already
+          BASE_URL="${QA_URL}"
+          if [[ ! "$BASE_URL" =~ /simple/$ ]]; then
+            BASE_URL="${BASE_URL%/}/simple/"
+          fi
+          if [[ -n "${QA_USER:-}" ]]; then echo "::add-mask::${QA_USER}"; fi
+          if [[ -n "${QA_PASS:-}" ]]; then echo "::add-mask::${QA_PASS}"; fi
+
+          if [[ -n "${QA_USER:-}" && -n "${QA_PASS:-}" ]]; then
+            proto="${BASE_URL%%://*}"; rest="${BASE_URL#*://}"
+            AUTHED="${proto}://${QA_USER}:${QA_PASS}@${rest}"
+            echo "UV_INDEX_URL=${AUTHED}"  >> "$GITHUB_ENV"
+            echo "PIP_INDEX_URL=${AUTHED}" >> "$GITHUB_ENV"
+            if [[ "${proto}" == "http" ]]; then
+              hostport="${rest%%/*}"
+              echo "PIP_TRUSTED_HOST=${hostport}" >> "$GITHUB_ENV"
+            fi
+          else
+            echo "UV_INDEX_URL=${BASE_URL}"  >> "$GITHUB_ENV"
+            echo "PIP_INDEX_URL=${BASE_URL}" >> "$GITHUB_ENV"
+            if [[ "${BASE_URL}" =~ ^http:// ]]; then
+              hostport="$(echo "${BASE_URL#*://}" | cut -d/ -f1)"
+              echo "PIP_TRUSTED_HOST=${hostport}" >> "$GITHUB_ENV"
+            fi
+          fi
+
+          echo "UV_EXTRA_INDEX_URL=https://pypi.org/simple"  >> "$GITHUB_ENV"
+          echo "PIP_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ inputs.registry }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+      - name: Determine registry owner
+        id: registry-owner
+        run: |
+          if [[ -n "${{ inputs.registry_owner }}" ]]; then
+            echo "owner=${{ inputs.registry_owner }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "owner=${{ github.repository_owner }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Determine QA tags
+        id: qa-tags
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          TIMESTAMP=$(date +%Y%m%d-%H%M%S)
+          
+          # Determine environment from input
+          ENV="${{ inputs.environment }}"
+          if [[ -z "$ENV" ]]; then
+            ENV="blue"  # default
+          fi
+          
+          TAG_SUFFIX="${{ inputs.tag_suffix }}"
+          if [[ -n "$TAG_SUFFIX" ]]; then
+            TAG_SUFFIX="-$TAG_SUFFIX"
+          fi
+          
+          # Create tags
+          TAGS=""
+          if [[ "$ENV" == "blue" || "$ENV" == "both" ]]; then
+            TAGS="$TAGS,qa-blue,qa-blue-$SHORT_SHA,qa-blue-$TIMESTAMP$TAG_SUFFIX"
+          fi
+          if [[ "$ENV" == "green" || "$ENV" == "both" ]]; then
+            TAGS="$TAGS,qa-green,qa-green-$SHORT_SHA,qa-green-$TIMESTAMP$TAG_SUFFIX"
+          fi
+          
+          # Always add qa-latest
+          TAGS="$TAGS,qa-latest,qa-latest-$SHORT_SHA"
+          
+          # Remove leading comma
+          TAGS="${TAGS#,}"
+          
+          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
+          echo "environment=$ENV" >> "$GITHUB_OUTPUT"
+          echo "Built tags: $TAGS"
+
+      - name: Docker metadata for backend
+        id: meta-backend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}/${{ inputs.backend_image_name }}
+          tags: ${{ steps.qa-tags.outputs.tags }}
+
+      - name: Docker metadata for frontend
+        id: meta-frontend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}/${{ inputs.frontend_image_name }}
+          tags: ${{ steps.qa-tags.outputs.tags }}
+
+      - name: Build & push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ inputs.backend_context }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta-backend.outputs.tags }}
+          labels: ${{ steps.meta-backend.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+          sbom: false
+          build-args: |
+            PIP_INDEX_URL=${{ env.PIP_INDEX_URL }}
+            PIP_TRUSTED_HOST=${{ env.PIP_TRUSTED_HOST }}
+            PIP_EXTRA_INDEX_URL=${{ env.PIP_EXTRA_INDEX_URL }}
+            UV_INDEX_URL=${{ env.UV_INDEX_URL }}
+            UV_EXTRA_INDEX_URL=${{ env.UV_EXTRA_INDEX_URL }}
+
+      - name: Build & push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ inputs.frontend_context }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta-frontend.outputs.tags }}
+          labels: ${{ steps.meta-frontend.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+          sbom: false
+
+      - name: Export outputs
+        id: backend-tags
+        run: echo "tags=${{ steps.meta-backend.outputs.tags }}" >> "$GITHUB_OUTPUT"
+      
+      - name: Export frontend tags
+        id: frontend-tags
+        run: echo "tags=${{ steps.meta-frontend.outputs.tags }}" >> "$GITHUB_OUTPUT"
+
+      - name: Export short SHA
+        id: sha
+        run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+  build-summary:
+    needs: build-qa-images
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build Summary
+        run: |
+          echo "## 🚀 QA Images Built Successfully!" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** ${{ needs.build-qa-images.outputs.environment }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Commit:** ${{ needs.build-qa-images.outputs.short }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Backend Images:" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "${{ needs.build-qa-images.outputs.backend_tags }}" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Frontend Images:" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "${{ needs.build-qa-images.outputs.frontend_tags }}" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Next Steps:" >> $GITHUB_STEP_SUMMARY
+          echo "1. Deploy these images to your QA Kubernetes cluster" >> $GITHUB_STEP_SUMMARY
+          echo "2. Update your Helm values to use the new image tags" >> $GITHUB_STEP_SUMMARY
+          echo "3. Run your Playwright tests against the QA environment" >> $GITHUB_STEP_SUMMARY
+

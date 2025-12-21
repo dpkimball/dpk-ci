@@ -200,6 +200,96 @@ jobs:
 
 ---
 
+### 3. `build-qa-images-blue-green.yml`
+
+**Comprehensive workflow** for building Docker images with blue/green deployment support. Creates images tagged for QA environments: `qa-blue`, `qa-green`, `qa-latest`. Used by `keepsake`, `dpk-dashboard`, and other services that need blue/green deployments.
+
+**Usage:**
+```yaml
+name: Build QA Images
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'QA Environment (blue, green, or both)'
+        required: true
+        default: 'blue'
+        type: choice
+        options:
+          - blue
+          - green
+          - both
+
+jobs:
+  build-qa-images:
+    uses: dpkimball/keepsake-images/.github/workflows/build-qa-images-blue-green.yml@master
+    with:
+      backend_image_name: keepsake-backend
+      frontend_image_name: keepsake-frontend
+      backend_context: ./backend
+      frontend_context: ./frontend
+      environment: ${{ inputs.environment || 'blue' }}
+      registry: ghcr.io
+      runner: self-hosted
+    secrets:
+      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
+      PRIVATE_PYPI_URL: ${{ secrets.PRIVATE_PYPI_URL }}
+      PRIVATE_PYPI_USERNAME: ${{ secrets.PRIVATE_PYPI_USERNAME }}
+      PRIVATE_PYPI_PASSWORD: ${{ secrets.PRIVATE_PYPI_PASSWORD }}
+```
+
+**Inputs:**
+- `backend_image_name` (required): Backend image name (e.g., `keepsake-backend`, `dpk-dashboard-backend`)
+- `frontend_image_name` (required): Frontend image name (e.g., `keepsake-frontend`, `dpk-dashboard-frontend`)
+- `backend_context` (optional): Backend build context path (default: `./backend`)
+- `frontend_context` (optional): Frontend build context path (default: `./frontend`)
+- `environment` (optional): QA Environment - `blue`, `green`, or `both` (default: `blue`)
+- `tag_suffix` (optional): Additional tag suffix (default: `''`)
+- `registry` (optional): Docker registry (default: `ghcr.io`)
+- `registry_owner` (optional): Registry owner/namespace (default: `github.repository_owner`)
+- `runner` (optional): Runner type (default: `self-hosted`)
+
+**Outputs:**
+- `backend_tags`: Comma-separated list of backend image tags
+- `frontend_tags`: Comma-separated list of frontend image tags
+- `short`: Short commit SHA (7 characters)
+- `environment`: Environment that was built (`blue`, `green`, or `both`)
+
+**Tags Created:**
+- `qa-blue`, `qa-blue-{sha}`, `qa-blue-{timestamp}`
+- `qa-green`, `qa-green-{sha}`, `qa-green-{timestamp}` (if green or both)
+- `qa-latest`, `qa-latest-{sha}` (always created)
+
+**Secrets:**
+- `PAT_WORKFLOWGITACTION` (required): GitHub token for pushing to GHCR
+- `PRIVATE_PYPI_URL` (optional): Private PyPI URL
+- `PRIVATE_PYPI_USERNAME` (optional): Private PyPI username
+- `PRIVATE_PYPI_PASSWORD` (optional): Private PyPI password
+
+**Features:**
+- Blue/green deployment support with environment-specific tags
+- Automatic timestamp and SHA tagging for traceability
+- Supports building for blue, green, or both environments
+- Configurable build contexts for different project structures
+- PyPI configuration for private dependencies
+
+**Example for dpk-dashboard:**
+```yaml
+jobs:
+  build-qa-images:
+    uses: dpkimball/keepsake-images/.github/workflows/build-qa-images-blue-green.yml@master
+    with:
+      backend_image_name: dpk-dashboard-backend
+      frontend_image_name: dpk-dashboard-frontend
+      backend_context: ./dashboard
+      frontend_context: ./frontend
+      environment: both
+    secrets: inherit
+```
+
+---
+
 ## Contributing
 
 When adding new reusable workflows:

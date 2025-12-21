@@ -1,0 +1,139 @@
+name: Check Frontend Client Mismatch - Reusable
+
+# Reusable workflow to check if frontend client is in sync with backend API
+# Used by: keepsake, dpk-dashboard, and other services with frontend/backend split
+
+on:
+  workflow_call:
+    inputs:
+      # Paths configuration
+      backend_path:
+        description: 'Backend path (default: ./backend)'
+        required: false
+        type: string
+        default: './backend'
+      frontend_path:
+        description: 'Frontend path (default: ./frontend)'
+        required: false
+        type: string
+        default: './frontend'
+      generate_client_script:
+        description: 'Path to generate-client script (default: scripts/generate-client.sh)'
+        required: false
+        type: string
+        default: 'scripts/generate-client.sh'
+      
+      # Python configuration
+      python_version:
+        description: 'Python version (default: 3.10)'
+        required: false
+        type: string
+        default: '3.10'
+      
+      # Runner configuration
+      runner:
+        description: 'Runner type (default: self-hosted)'
+        required: false
+        type: string
+        default: 'self-hosted'
+    
+    secrets:
+      PAT_WORKFLOWGITACTION:
+        required: false
+      PRIVATE_PYPI_URL:
+        required: false
+      PRIVATE_PYPI_USERNAME:
+        required: false
+      PRIVATE_PYPI_PASSWORD:
+        required: false
+
+jobs:
+  check-client:
+    runs-on: ${{ inputs.runner }}
+    env:
+      REPO_DIR: repo-check-client-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Pre-clean old run dirs (self-hosted)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          find "$GITHUB_WORKSPACE" -maxdepth 1 -type d -name 'repo-*' -exec rm -rf {} + || true
+
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.head_ref }}
+          clean: "false"
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          path: ${{ env.REPO_DIR }}
+      
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Configure PyPI URLs
+        if: ${{ secrets.PRIVATE_PYPI_URL != '' }}
+        env:
+          QA_URL:  ${{ secrets.PRIVATE_PYPI_URL }}
+          QA_USER: ${{ secrets.PRIVATE_PYPI_USERNAME }}
+          QA_PASS: ${{ secrets.PRIVATE_PYPI_PASSWORD }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ -n "${QA_URL:-}" && -n "${QA_USER:-}" && -n "${QA_PASS:-}" ]]; then
+            BASE_URL="${QA_URL}"
+            if [[ ! "$BASE_URL" =~ /simple/$ ]]; then
+              BASE_URL="${BASE_URL%/}/simple/"
+            fi
+            proto="${BASE_URL%%://*}"; rest="${BASE_URL#*://}"
+            AUTHED="${proto}://${QA_USER}:${QA_PASS}@${rest}"
+            echo "UV_INDEX_URL=${AUTHED}" >> "$GITHUB_ENV"
+            echo "PIP_INDEX_URL=${AUTHED}" >> "$GITHUB_ENV"
+            if [[ "${proto}" == "http" ]]; then
+              hostport="${rest%%/*}"
+              echo "PIP_TRUSTED_HOST=${hostport}" >> "$GITHUB_ENV"
+            fi
+          else
+            echo "⚠️  PRIVATE_PYPI_URL secret not available, using public PyPI only"
+            echo "UV_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
+            echo "PIP_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
+          fi
+          echo "UV_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
+          echo "PIP_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+      
+      - name: Install dependencies
+        run: npm ci
+        working-directory: ${{ env.REPO_DIR }}/${{ inputs.frontend_path }}
+      
+      - name: Generate client
+        run: uv run bash ${{ inputs.generate_client_script }}
+        working-directory: ${{ env.REPO_DIR }}
+        env:
+          VIRTUAL_ENV: ${{ env.REPO_DIR }}/${{ inputs.backend_path }}/.venv
+          USE_LOCALSTACK: "false"
+      
+      - name: Check for frontend client changes
+        working-directory: ${{ env.REPO_DIR }}
+        run: |
+          FRONTEND_CHANGES=$(git status --porcelain | grep -E "${{ inputs.frontend_path }}/src/api|${{ inputs.frontend_path }}/src/types" || true)
+          if [ -n "$FRONTEND_CHANGES" ]; then
+            echo "❌ Frontend client is out of sync with backend API"
+            echo "Please run 'make generate-client' and commit the changes"
+            echo "Frontend client changes detected:"
+            echo "$FRONTEND_CHANGES"
+            exit 1
+          else
+            echo "✅ Frontend client is in sync with backend API"
+            echo "No changes detected in frontend client files"
+          fi
+

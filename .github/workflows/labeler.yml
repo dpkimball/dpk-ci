@@ -1,0 +1,41 @@
+name: Labeler - Reusable
+
+# Reusable workflow for auto-labeling PRs and checking required labels
+# Used by: keepsake, dpk-dashboard, and other services
+
+on:
+  workflow_call:
+    inputs:
+      required_labels:
+        description: 'Comma-separated list of required labels (one_of check)'
+        required: false
+        type: string
+        default: 'breaking,security,feature,bug,refactor,upgrade,docs,lang-all,internal'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  labeler:
+    permissions:
+      contents: read
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/labeler@v6
+        if: ${{ github.event.action != 'labeled' && github.event.action != 'unlabeled' }}
+      - run: echo "Done adding labels"
+  
+  check-labels:
+    needs:
+      - labeler
+    permissions:
+      pull-requests: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker://agilepathway/pull-request-label-checker:latest
+        with:
+          one_of: ${{ inputs.required_labels }}
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+

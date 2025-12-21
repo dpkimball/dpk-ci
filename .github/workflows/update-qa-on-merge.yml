@@ -1,0 +1,242 @@
+name: Update QA Images on Merge - Reusable
+
+# Reusable workflow to update QA namespace image tags when PR is merged to master
+# Creates a PR in keepsake-infra to update the QA Helm values
+#
+# Used by: keepsake, dpk-dashboard, and other services
+
+on:
+  workflow_call:
+    inputs:
+      # Image configuration
+      backend_image_name:
+        description: 'Backend image name (e.g., keepsake-backend, dpk-dashboard-backend)'
+        required: true
+        type: string
+      frontend_image_name:
+        description: 'Frontend image name (e.g., keepsake-frontend, dpk-dashboard-frontend)'
+        required: true
+        type: string
+      
+      # Helm chart paths
+      backend_chart_path:
+        description: 'Path to backend Helm chart values (default: charts/{backend_image_name}/values-qa.yaml)'
+        required: false
+        type: string
+        default: ''
+      frontend_chart_path:
+        description: 'Path to frontend Helm chart values (default: charts/{frontend_image_name}/values-qa.yaml)'
+        required: false
+        type: string
+        default: ''
+      prestart_chart_path:
+        description: 'Path to prestart Helm chart values (optional, uses backend image)'
+        required: false
+        type: string
+        default: ''
+      
+      # Registry configuration
+      registry:
+        description: 'Docker registry (default: ghcr.io)'
+        required: false
+        type: string
+        default: 'ghcr.io'
+      registry_owner:
+        description: 'Registry owner/namespace (default: github.repository_owner)'
+        required: false
+        type: string
+        default: ''
+    
+    secrets:
+      PAT_WORKFLOWGITACTION:
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  update-qa-images:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate PAT_WORKFLOWGITACTION secret
+        id: validate-token
+        env:
+          PAT_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION }}
+        run: |
+          set -Eeuo pipefail
+          if [ -z "${PAT_TOKEN:-}" ]; then
+            echo "❌ PAT_WORKFLOWGITACTION secret is required but not set"
+            echo "   This secret is needed to checkout and create PRs in keepsake-infra"
+            echo "   Please set PAT_WORKFLOWGITACTION in repository secrets"
+            echo "token-available=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          if [ "${#PAT_TOKEN}" -eq 0 ]; then
+            echo "❌ PAT_WORKFLOWGITACTION secret is empty"
+            echo "token-available=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo "✅ PAT_WORKFLOWGITACTION secret is available (length: ${#PAT_TOKEN})"
+          echo "token-available=true" >> "$GITHUB_OUTPUT"
+
+      - name: Determine registry owner
+        id: registry-owner
+        run: |
+          if [[ -n "${{ inputs.registry_owner }}" ]]; then
+            echo "owner=${{ inputs.registry_owner }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "owner=${{ github.repository_owner }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Determine QA image tags
+        id: qa-tags
+        run: |
+          MERGE_SHA="${GITHUB_SHA}"
+          SHORT_SHA="${MERGE_SHA::7}"
+          FULL_SHA="${MERGE_SHA}"
+          TIMESTAMP=$(date +%Y%m%d-%H%M%S)
+          
+          QA_TAG="qa-blue-${SHORT_SHA}"
+          QA_TAG_FALLBACK="qa-blue"
+          
+          echo "qa-tag=${QA_TAG}" >> "$GITHUB_OUTPUT"
+          echo "qa-tag-fallback=${QA_TAG_FALLBACK}" >> "$GITHUB_OUTPUT"
+          echo "short-sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "full-sha=${FULL_SHA}" >> "$GITHUB_OUTPUT"
+          echo "timestamp=${TIMESTAMP}" >> "$GITHUB_OUTPUT"
+          
+          echo "📦 QA Image Tags:"
+          echo "   Primary: ${QA_TAG}"
+          echo "   Fallback: ${QA_TAG_FALLBACK}"
+          echo "   SHA: ${SHORT_SHA}"
+
+      - name: Determine chart paths
+        id: chart-paths
+        run: |
+          BACKEND_CHART="${{ inputs.backend_chart_path }}"
+          FRONTEND_CHART="${{ inputs.frontend_chart_path }}"
+          PRESTART_CHART="${{ inputs.prestart_chart_path }}"
+          
+          if [[ -z "$BACKEND_CHART" ]]; then
+            BACKEND_CHART="charts/${{ inputs.backend_image_name }}/values-qa.yaml"
+          fi
+          if [[ -z "$FRONTEND_CHART" ]]; then
+            FRONTEND_CHART="charts/${{ inputs.frontend_image_name }}/values-qa.yaml"
+          fi
+          
+          echo "backend-chart=${BACKEND_CHART}" >> "$GITHUB_OUTPUT"
+          echo "frontend-chart=${FRONTEND_CHART}" >> "$GITHUB_OUTPUT"
+          if [[ -n "$PRESTART_CHART" ]]; then
+            echo "prestart-chart=${PRESTART_CHART}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout keepsake-infra
+        uses: actions/checkout@v6
+        with:
+          repository: dpkimball/keepsake-infra
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          path: infra
+
+      - name: Update QA image tags
+        working-directory: infra
+        env:
+          QA_TAG: ${{ steps.qa-tags.outputs.qa-tag }}
+          BACKEND_REPO: ${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}/${{ inputs.backend_image_name }}
+          FRONTEND_REPO: ${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}/${{ inputs.frontend_image_name }}
+          BACKEND_CHART: ${{ steps.chart-paths.outputs.backend-chart }}
+          FRONTEND_CHART: ${{ steps.chart-paths.outputs.frontend-chart }}
+          PRESTART_CHART: ${{ steps.chart-paths.outputs.prestart-chart }}
+        run: |
+          set -Eeuo pipefail
+          
+          echo "🔧 Updating QA Helm values with image tags..."
+          echo "   Backend: ${BACKEND_REPO}:${QA_TAG}"
+          echo "   Frontend: ${FRONTEND_REPO}:${QA_TAG}"
+          
+          # Update backend values-qa.yaml
+          if [ -f "${BACKEND_CHART}" ]; then
+            sed -i -E "s|(tag: )\"[^\"]*\"|\\1\"${QA_TAG}\"|" "${BACKEND_CHART}"
+            echo "✅ Updated ${BACKEND_CHART}"
+          else
+            echo "⚠️  ${BACKEND_CHART} not found"
+            exit 1
+          fi
+          
+          # Update frontend values-qa.yaml
+          if [ -f "${FRONTEND_CHART}" ]; then
+            sed -i -E "s|(tag: )\"[^\"]*\"|\\1\"${QA_TAG}\"|" "${FRONTEND_CHART}"
+            echo "✅ Updated ${FRONTEND_CHART}"
+          else
+            echo "⚠️  ${FRONTEND_CHART} not found"
+            exit 1
+          fi
+          
+          # Update prestart values-qa.yaml if specified (uses backend image)
+          if [[ -n "${PRESTART_CHART:-}" ]]; then
+            if [ -f "${PRESTART_CHART}" ]; then
+              sed -i -E "s|(tag: )\"[^\"]*\"|\\1\"${QA_TAG}\"|" "${PRESTART_CHART}"
+              echo "✅ Updated ${PRESTART_CHART}"
+            else
+              echo "⚠️  ${PRESTART_CHART} not found"
+              exit 1
+            fi
+          fi
+          
+          echo ""
+          echo "📋 Changes made:"
+          if [[ -n "${PRESTART_CHART:-}" ]]; then
+            git diff "${BACKEND_CHART}" "${FRONTEND_CHART}" "${PRESTART_CHART}" || true
+          else
+            git diff "${BACKEND_CHART}" "${FRONTEND_CHART}" || true
+          fi
+
+      - name: Build PR body
+        id: pr-body
+        run: |
+          BODY="Auto-generated from merge commit [\`${{ steps.qa-tags.outputs.short-sha }}\`](https://github.com/${{ github.repository }}/commit/${{ github.sha }}) in \`${{ github.repository }}\`.
+          
+          ## Updated Images
+          
+          - **Backend**: \`${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}/${{ inputs.backend_image_name }}:${{ steps.qa-tags.outputs.qa-tag }}\`
+          - **Frontend**: \`${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}/${{ inputs.frontend_image_name }}:${{ steps.qa-tags.outputs.qa-tag }}\`
+          
+          ## Files Changed
+          
+          - \`${{ steps.chart-paths.outputs.backend-chart }}\`
+          - \`${{ steps.chart-paths.outputs.frontend-chart }}\`"
+          
+          if [[ -n "${{ steps.chart-paths.outputs.prestart-chart }}" ]]; then
+            BODY="${BODY}
+          - \`${{ steps.chart-paths.outputs.prestart-chart }}\`"
+          fi
+          
+          BODY="${BODY}
+          
+          ## Next Steps
+          
+          After this PR is merged, ArgoCD will automatically sync the QA namespace with the new image tags."
+          
+          echo "body<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$BODY" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+
+      - name: Create PR in keepsake-infra
+        if: steps.validate-token.outputs.token-available == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          path: infra
+          commit-message: "🤖 ci(qa): update image tags to qa-blue-${{ steps.qa-tags.outputs.short-sha }}
+
+          Auto-generated from merge commit ${{ github.sha }} in ${{ github.repository }}.
+          
+          Updated images:
+          - Backend: ${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}/${{ inputs.backend_image_name }}:${{ steps.qa-tags.outputs.qa-tag }}
+          - Frontend: ${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}/${{ inputs.frontend_image_name }}:${{ steps.qa-tags.outputs.qa-tag }}"
+          branch: ci/qa-update-${{ steps.qa-tags.outputs.short-sha }}
+          title: "🤖 QA: Update image tags to qa-blue-${{ steps.qa-tags.outputs.short-sha }}"
+          body: ${{ steps.pr-body.outputs.body }}
+          labels: qa,automation,ci
+          delete-branch: true
+
