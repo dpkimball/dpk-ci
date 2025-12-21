@@ -8,9 +8,8 @@ name: Build and Push Base Images
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - master
+  pull_request:
+    types: [opened, synchronize, reopened]
     paths:
       - 'base-images/fastapi/Dockerfile.base'
       - 'base-images/dagster/Dockerfile.base'
@@ -19,9 +18,6 @@ on:
   schedule:
     # Rebuild base images weekly to pick up security updates
     - cron: '0 0 * * 0'
-
-# Explicitly exclude pull requests - base images should only build on master
-# This prevents base images from building on feature branch PRs
 
 env:
   REGISTRY: ghcr.io
@@ -35,8 +31,8 @@ concurrency:
 
 jobs:
   build-fastapi-base:
-    # Only run on master branch pushes or manual dispatch - not on PRs or feature branches
-    if: (github.ref == 'refs/heads/master' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
+    # Run on PRs, manual dispatch, or schedule
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest # GitHub-hosted - base image doesn't need private PyPI
     permissions:
       contents: read
@@ -74,6 +70,15 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Extract metadata for tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_REPO_FASTAPI_BASE }}
+          tags: |
+            type=sha,format=short,prefix=sha-
+            type=raw,value=pr-${{ github.event.pull_request.number }}-${{ github.sha }},enable=${{ github.event_name == 'pull_request' }}
+
       - name: Build and push FastAPI base image
         uses: docker/build-push-action@v6
         with:
@@ -81,9 +86,7 @@ jobs:
           file: ./base-images/fastapi/Dockerfile.base
           platforms: linux/amd64
           push: true
-          tags: |
-            ${{ env.IMAGE_REPO_FASTAPI_BASE }}:latest
-            ${{ env.IMAGE_REPO_FASTAPI_BASE }}:sha-${{ github.sha }}
+          tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: false
@@ -91,8 +94,8 @@ jobs:
           # No PyPI build args needed as keepsake-services is excluded
 
   build-dagster-base:
-    # Only run on master branch pushes or manual dispatch - not on PRs or feature branches
-    if: (github.ref == 'refs/heads/master' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
+    # Run on PRs, manual dispatch, or schedule
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest # GitHub-hosted - base image doesn't need private PyPI
     permissions:
       contents: read
@@ -139,6 +142,17 @@ jobs:
           echo "date_tag=$DATE_TAG" >> $GITHUB_OUTPUT
           echo "✅ Date tag: $DATE_TAG"
 
+      - name: Extract metadata for tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_REPO_DAGSTER_BASE }}
+          tags: |
+            type=sha,format=short,prefix=sha-
+            type=raw,value=deps-${{ steps.version_tags.outputs.hash }},enable=${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+            type=raw,value=${{ steps.version_tags.outputs.date_tag }},enable=${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+            type=raw,value=pr-${{ github.event.pull_request.number }}-${{ github.sha }},enable=${{ github.event_name == 'pull_request' }}
+
       - name: Build and push Dagster base image
         uses: docker/build-push-action@v6
         with:
@@ -146,19 +160,15 @@ jobs:
           file: ./base-images/dagster/Dockerfile.base
           platforms: linux/amd64
           push: true
-          tags: |
-            ${{ env.IMAGE_REPO_DAGSTER_BASE }}:latest
-            ${{ env.IMAGE_REPO_DAGSTER_BASE }}:sha-${{ github.sha }}
-            ${{ env.IMAGE_REPO_DAGSTER_BASE }}:deps-${{ steps.version_tags.outputs.hash }}
-            ${{ env.IMAGE_REPO_DAGSTER_BASE }}:${{ steps.version_tags.outputs.date_tag }}
+          tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: false
           sbom: false
 
   build-frontend-base:
-    # Only run on master branch pushes or manual dispatch - not on PRs or feature branches
-    if: (github.ref == 'refs/heads/master' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
+    # Run on PRs, manual dispatch, or schedule
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest # GitHub-hosted - frontend only needs public npm registry
     permissions:
       contents: read
@@ -191,6 +201,15 @@ jobs:
           cp keepsake/frontend/package.json base-images/frontend/
           cp keepsake/frontend/package-lock.json base-images/frontend/ 2>/dev/null || true
 
+      - name: Extract metadata for tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_REPO_FRONTEND_BASE }}
+          tags: |
+            type=sha,format=short,prefix=sha-
+            type=raw,value=pr-${{ github.event.pull_request.number }}-${{ github.sha }},enable=${{ github.event_name == 'pull_request' }}
+
       - name: Build and push frontend base image
         uses: docker/build-push-action@v6
         with:
@@ -198,9 +217,7 @@ jobs:
           file: ./base-images/frontend/Dockerfile.base
           platforms: linux/amd64
           push: true
-          tags: |
-            ${{ env.IMAGE_REPO_FRONTEND_BASE }}:latest
-            ${{ env.IMAGE_REPO_FRONTEND_BASE }}:sha-${{ github.sha }}
+          tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: false

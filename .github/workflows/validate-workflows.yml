@@ -1,0 +1,63 @@
+name: Validate Workflows
+
+# This workflow validates workflow files on pull requests
+# It ensures workflow syntax is correct and workflows can be parsed
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches:
+      - master
+
+jobs:
+  validate-workflows:
+    name: Validate Workflow Files
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Validate workflow syntax
+        run: |
+          echo "🔍 Validating workflow files..."
+          for workflow in .github/workflows/*.yml; do
+            if [ -f "$workflow" ]; then
+              echo "Checking $workflow..."
+              # Basic YAML validation using Python
+              python3 <<EOF
+import sys
+import yaml
+workflow_file = "$workflow"
+try:
+    with open(workflow_file, 'r') as f:
+        yaml.safe_load(f)
+    print(f'✅ {workflow_file}: Valid YAML')
+except yaml.YAMLError as e:
+    print(f'❌ {workflow_file}: YAML error: {e}')
+    sys.exit(1)
+except Exception as e:
+    print(f'❌ {workflow_file}: Error: {e}')
+    sys.exit(1)
+EOF
+              if [ $? -ne 0 ]; then
+                exit 1
+              fi
+            fi
+          done
+          echo "✅ All workflow files are valid!"
+
+      - name: Check for common issues
+        run: |
+          echo "🔍 Checking for common workflow issues..."
+          
+          # Check for workflow_call workflows
+          echo "📋 Checking reusable workflows..."
+          for workflow in .github/workflows/*.yml; do
+            if [ -f "$workflow" ] && grep -q "workflow_call:" "$workflow" && ! grep -q "pull_request:" "$workflow"; then
+              echo "ℹ️  $workflow is a reusable workflow (workflow_call only)"
+            fi
+          done
+          
+          echo "✅ Validation complete"
+

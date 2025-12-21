@@ -1,0 +1,310 @@
+name: Create Infra PR - Reusable
+
+# Reusable workflow to create PRs in keepsake-infra to update Helm values
+# Used by: keepsake (PR workflows), dpk (can replace direct commit), and other services
+#
+# This workflow:
+# 1. Checks out keepsake-infra
+# 2. Updates Helm values files with new image tags
+# 3. Creates a PR using peter-evans/create-pull-request
+
+on:
+  workflow_call:
+    inputs:
+      # Image tags
+      backend_image_tag:
+        description: 'Backend image tag (e.g., pr-123-abc1234, qa-blue-abc1234)'
+        required: true
+        type: string
+      frontend_image_tag:
+        description: 'Frontend image tag (e.g., pr-123-abc1234, qa-blue-abc1234)'
+        required: true
+        type: string
+      prestart_image_tag:
+        description: 'Prestart image tag (optional, uses backend tag if not provided)'
+        required: false
+        type: string
+        default: ''
+      
+      # Image repositories
+      backend_image_repo:
+        description: 'Backend image repository (e.g., ghcr.io/dpkimball/keepsake-backend)'
+        required: true
+        type: string
+      frontend_image_repo:
+        description: 'Frontend image repository (e.g., ghcr.io/dpkimball/keepsake-frontend)'
+        required: true
+        type: string
+      
+      # Helm chart paths
+      backend_chart_path:
+        description: 'Path to backend Helm chart values (e.g., charts/keepsake-backend/values-qa.yaml)'
+        required: true
+        type: string
+      frontend_chart_path:
+        description: 'Path to frontend Helm chart values (e.g., charts/keepsake-frontend/values-qa.yaml)'
+        required: true
+        type: string
+      prestart_chart_path:
+        description: 'Path to prestart Helm chart values (optional)'
+        required: false
+        type: string
+        default: ''
+      
+      # PR metadata
+      pr_title:
+        description: 'PR title'
+        required: true
+        type: string
+      pr_body:
+        description: 'PR body (markdown supported)'
+        required: false
+        type: string
+        default: ''
+      pr_branch:
+        description: 'Branch name for the PR (e.g., chore/qa-bump-123-abc1234)'
+        required: true
+        type: string
+      pr_labels:
+        description: 'Comma-separated PR labels (e.g., qa,automation)'
+        required: false
+        type: string
+        default: 'qa,automation'
+      commit_message:
+        description: 'Commit message for the PR'
+        required: false
+        type: string
+        default: ''
+      
+      # Source context (for PR body)
+      source_pr_number:
+        description: 'Source PR number (if creating PR from a PR workflow)'
+        required: false
+        type: string
+        default: ''
+      source_sha:
+        description: 'Source commit SHA'
+        required: false
+        type: string
+        default: ''
+      source_repo:
+        description: 'Source repository (default: github.repository)'
+        required: false
+        type: string
+        default: ''
+    
+    secrets:
+      PAT_WORKFLOWGITACTION:
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  create-infra-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate PAT_WORKFLOWGITACTION secret
+        id: validate-token
+        env:
+          PAT_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION }}
+        run: |
+          set -Eeuo pipefail
+          if [ -z "${PAT_TOKEN:-}" ]; then
+            echo "❌ PAT_WORKFLOWGITACTION secret is required but not set"
+            echo "   This secret is needed to checkout and create PRs in keepsake-infra"
+            echo "   Please set PAT_WORKFLOWGITACTION in repository secrets"
+            echo "token-available=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          if [ "${#PAT_TOKEN}" -eq 0 ]; then
+            echo "❌ PAT_WORKFLOWGITACTION secret is empty"
+            echo "token-available=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo "✅ PAT_WORKFLOWGITACTION secret is available (length: ${#PAT_TOKEN})"
+          echo "token-available=true" >> "$GITHUB_OUTPUT"
+
+      - name: Determine source repository
+        id: source-repo
+        run: |
+          if [[ -n "${{ inputs.source_repo }}" ]]; then
+            echo "repo=${{ inputs.source_repo }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "repo=${{ github.repository }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Determine prestart tag
+        id: prestart-tag
+        run: |
+          if [[ -n "${{ inputs.prestart_image_tag }}" ]]; then
+            echo "tag=${{ inputs.prestart_image_tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${{ inputs.backend_image_tag }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout keepsake-infra
+        if: steps.validate-token.outputs.token-available == 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: dpkimball/keepsake-infra
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          path: infra
+
+      - name: Update Helm values files
+        if: steps.validate-token.outputs.token-available == 'true'
+        working-directory: infra
+        env:
+          BACKEND_TAG: ${{ inputs.backend_image_tag }}
+          FRONTEND_TAG: ${{ inputs.frontend_image_tag }}
+          PRESTART_TAG: ${{ steps.prestart-tag.outputs.tag }}
+          BACKEND_CHART: ${{ inputs.backend_chart_path }}
+          FRONTEND_CHART: ${{ inputs.frontend_chart_path }}
+          PRESTART_CHART: ${{ inputs.prestart_chart_path }}
+        run: |
+          set -Eeuo pipefail
+          
+          echo "🔧 Updating Helm values files with image tags..."
+          echo "   Backend: ${BACKEND_TAG}"
+          echo "   Frontend: ${FRONTEND_TAG}"
+          if [[ -n "${PRESTART_CHART}" ]]; then
+            echo "   Prestart: ${PRESTART_TAG}"
+          fi
+          
+          # Update backend values file
+          if [ -f "${BACKEND_CHART}" ]; then
+            # Try to match "tag: " followed by quoted string (most common format)
+            if sed -i -E "s|(tag: )\"[^\"]*\"|\\1\"${BACKEND_TAG}\"|" "${BACKEND_CHART}"; then
+              echo "✅ Updated ${BACKEND_CHART}"
+            else
+              # Fallback: try matching repository and tag on separate lines
+              sed -i -E "s|(repository: .*[\\r\\n]+\\s*tag: ).*|\\1\"${BACKEND_TAG}\"|g" "${BACKEND_CHART}" || true
+              echo "✅ Updated ${BACKEND_CHART} (fallback method)"
+            fi
+          else
+            echo "⚠️  ${BACKEND_CHART} not found"
+            exit 1
+          fi
+          
+          # Update frontend values file
+          if [ -f "${FRONTEND_CHART}" ]; then
+            if sed -i -E "s|(tag: )\"[^\"]*\"|\\1\"${FRONTEND_TAG}\"|" "${FRONTEND_CHART}"; then
+              echo "✅ Updated ${FRONTEND_CHART}"
+            else
+              sed -i -E "s|(repository: .*[\\r\\n]+\\s*tag: ).*|\\1\"${FRONTEND_TAG}\"|g" "${FRONTEND_CHART}" || true
+              echo "✅ Updated ${FRONTEND_CHART} (fallback method)"
+            fi
+          else
+            echo "⚠️  ${FRONTEND_CHART} not found"
+            exit 1
+          fi
+          
+          # Update prestart values file if specified
+          if [[ -n "${PRESTART_CHART}" ]]; then
+            if [ -f "${PRESTART_CHART}" ]; then
+              if sed -i -E "s|(tag: )\"[^\"]*\"|\\1\"${PRESTART_TAG}\"|" "${PRESTART_CHART}"; then
+                echo "✅ Updated ${PRESTART_CHART}"
+              else
+                sed -i -E "s|(repository: .*[\\r\\n]+\\s*tag: ).*|\\1\"${PRESTART_TAG}\"|g" "${PRESTART_CHART}" || true
+                echo "✅ Updated ${PRESTART_CHART} (fallback method)"
+              fi
+            else
+              echo "⚠️  ${PRESTART_CHART} not found"
+              exit 1
+            fi
+          fi
+          
+          echo ""
+          echo "📋 Changes made:"
+          if [[ -n "${PRESTART_CHART}" ]]; then
+            git diff "${BACKEND_CHART}" "${FRONTEND_CHART}" "${PRESTART_CHART}" || true
+          else
+            git diff "${BACKEND_CHART}" "${FRONTEND_CHART}" || true
+          fi
+
+      - name: Build PR body
+        id: pr-body
+        run: |
+          BODY="${{ inputs.pr_body }}"
+          
+          # If no body provided, generate a default one
+          if [[ -z "$BODY" ]]; then
+            BODY="Auto-generated"
+            if [[ -n "${{ inputs.source_pr_number }}" ]]; then
+              BODY="${BODY} by PR #${{ inputs.source_pr_number }}"
+            fi
+            if [[ -n "${{ inputs.source_sha }}" ]]; then
+              SHORT_SHA="${{ inputs.source_sha }}"
+              SHORT_SHA="${SHORT_SHA:0:7}"
+              BODY="${BODY} from commit [\`${SHORT_SHA}\`](https://github.com/${{ steps.source-repo.outputs.repo }}/commit/${{ inputs.source_sha }})"
+            fi
+            BODY="${BODY} in \`${{ steps.source-repo.outputs.repo }}\`."
+            
+            BODY="${BODY}
+
+          ## Updated Images
+          
+          - **Backend**: \`${{ inputs.backend_image_repo }}:${{ inputs.backend_image_tag }}\`
+          - **Frontend**: \`${{ inputs.frontend_image_repo }}:${{ inputs.frontend_image_tag }}\`"
+            
+            if [[ -n "${{ inputs.prestart_chart_path }}" ]]; then
+              BODY="${BODY}
+          - **Prestart**: \`${{ inputs.backend_image_repo }}:${{ steps.prestart-tag.outputs.tag }}\` (uses backend image)"
+            fi
+            
+            BODY="${BODY}
+
+          ## Files Changed
+          
+          - \`${{ inputs.backend_chart_path }}\`
+          - \`${{ inputs.frontend_chart_path }}\`"
+            
+            if [[ -n "${{ inputs.prestart_chart_path }}" ]]; then
+              BODY="${BODY}
+          - \`${{ inputs.prestart_chart_path }}\`"
+            fi
+            
+            BODY="${BODY}
+
+          ## Next Steps
+          
+          After this PR is merged, ArgoCD will automatically sync with the new image tags."
+          fi
+          
+          echo "body<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$BODY" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+
+      - name: Build commit message
+        id: commit-msg
+        run: |
+          MSG="${{ inputs.commit_message }}"
+          
+          # If no commit message provided, generate a default one
+          if [[ -z "$MSG" ]]; then
+            MSG="chore(qa): bump backend/frontend to ${{ inputs.backend_image_tag }}"
+            if [[ -n "${{ inputs.source_pr_number }}" ]]; then
+              MSG="${MSG}
+
+          Auto-generated by PR #${{ inputs.source_pr_number }} in ${{ steps.source-repo.outputs.repo }}."
+            fi
+          fi
+          
+          echo "message<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$MSG" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+
+      - name: Create PR in keepsake-infra
+        if: steps.validate-token.outputs.token-available == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          path: infra
+          commit-message: ${{ steps.commit-msg.outputs.message }}
+          branch: ${{ inputs.pr_branch }}
+          title: ${{ inputs.pr_title }}
+          body: ${{ steps.pr-body.outputs.body }}
+          labels: ${{ inputs.pr_labels }}
+          delete-branch: true
+

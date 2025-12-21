@@ -290,6 +290,84 @@ jobs:
 
 ---
 
+### 4. `create-infra-pr.yml`
+
+**Reusable workflow** for creating PRs in `keepsake-infra` to update Helm values files. Used by PR workflows (like `keepsake` PR CI) and can replace direct commit approaches (like `dpk`).
+
+**Usage:**
+```yaml
+jobs:
+  infra-pr:
+    needs: e2e
+    if: success()
+    uses: dpkimball/keepsake-images/.github/workflows/create-infra-pr.yml@master
+    with:
+      backend_image_tag: pr-123-abc1234
+      frontend_image_tag: pr-123-abc1234
+      backend_image_repo: ghcr.io/dpkimball/keepsake-backend
+      frontend_image_repo: ghcr.io/dpkimball/keepsake-frontend
+      backend_chart_path: charts/keepsake-backend/values-qa.yaml
+      frontend_chart_path: charts/keepsake-frontend/values-qa.yaml
+      prestart_chart_path: charts/keepsake-prestart/values-qa.yaml
+      pr_title: "QA: bump backend/frontend to pr-123-abc1234 (PR #123)"
+      pr_branch: chore/qa-bump-123-abc1234
+      pr_labels: qa,automation
+      source_pr_number: "123"
+      source_sha: abc1234
+    secrets:
+      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
+```
+
+**Inputs:**
+- `backend_image_tag` (required): Backend image tag
+- `frontend_image_tag` (required): Frontend image tag
+- `prestart_image_tag` (optional): Prestart image tag (defaults to backend tag)
+- `backend_image_repo` (required): Backend image repository
+- `frontend_image_repo` (required): Frontend image repository
+- `backend_chart_path` (required): Path to backend Helm values file
+- `frontend_chart_path` (required): Path to frontend Helm values file
+- `prestart_chart_path` (optional): Path to prestart Helm values file
+- `pr_title` (required): PR title
+- `pr_body` (optional): PR body (auto-generated if not provided)
+- `pr_branch` (required): Branch name for the PR
+- `pr_labels` (optional): Comma-separated PR labels (default: `qa,automation`)
+- `commit_message` (optional): Commit message (auto-generated if not provided)
+- `source_pr_number` (optional): Source PR number (for PR workflows)
+- `source_sha` (optional): Source commit SHA
+- `source_repo` (optional): Source repository (default: `github.repository`)
+
+**Features:**
+- Automatically updates Helm values files with new image tags
+- Supports multiple chart formats (tag on same line or separate lines)
+- Auto-generates PR body and commit message if not provided
+- Validates PAT token before attempting operations
+- Creates PRs in `keepsake-infra` repository
+
+**Secrets:**
+- `PAT_WORKFLOWGITACTION` (required): GitHub token for creating PRs
+
+**Example for dpk (replacing direct commit):**
+```yaml
+jobs:
+  update-helm-values:
+    needs: build-and-push
+    uses: dpkimball/keepsake-images/.github/workflows/create-infra-pr.yml@master
+    with:
+      backend_image_tag: sha-${{ needs.build-and-push.outputs.short }}
+      frontend_image_tag: sha-${{ needs.build-and-push.outputs.short }}
+      backend_image_repo: ghcr.io/dpkimball/dpk
+      frontend_image_repo: ghcr.io/dpkimball/dpk
+      backend_chart_path: charts/dpk/values-qa.yaml
+      frontend_chart_path: charts/dpk/values-qa.yaml
+      pr_title: "🤖 QA: Update dpk image to sha-${{ needs.build-and-push.outputs.short }}"
+      pr_branch: ci/dpk-update-${{ needs.build-and-push.outputs.short }}
+      source_sha: ${{ github.sha }}
+    secrets:
+      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
+```
+
+---
+
 ## Contributing
 
 When adding new reusable workflows:
