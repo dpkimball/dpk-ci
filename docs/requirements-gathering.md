@@ -174,37 +174,35 @@ This repo will manage base images and shared workflows for:
 Application repos will:
 
 1. **Reference base images** from GHCR in their Dockerfiles  
-2. Use **reusable workflows** from this repo via `workflow_call` for common tasks:
-   - Building Docker images (`build-image.yml`)
-   - Pushing images to GHCR (`push-image.yml`)
-   - Configuring PyPI access (`configure-pypi.yml`)
-   - Setting up Python/uv environments (`setup-python.yml`)
-   - Tagging images (PR tags, SHA tags, latest)
-   - Running tests (future)
-   - Deploying to Kubernetes (future)
+2. Use **comprehensive reusable workflows** from this repo via `workflow_call`:
+   - `test-build-publish-python-package.yml` - Complete workflow for Python packages (test, build, publish)
+   - `test-and-build-ai.yml` - Complete workflow for AI modules (test, build Docker images)
 3. Only rebuild images when:
    - App code changes
    - Private dependency versions change
    - Base image tag changes  
 
 ### Reusable Workflows Available
-All repos can call workflows from `keepsake-images/.github/workflows/reusable/`:
+All repos can call comprehensive workflows from `keepsake-images/.github/workflows/`:
 
-#### **Docker Image Workflows**
-- `build-image.yml` - Build Docker image with base image support
-- `push-image.yml` - Push image to GHCR with proper tagging
-- `setup-python.yml` - Set up Python 3.10 and uv with caching
-- `configure-pypi.yml` - Configure private PyPI access
+#### **Python Package Workflow** (for libraries like `dpk-client`, `keepsake-services`)
+- `test-build-publish-python-package.yml` - Comprehensive workflow that combines:
+  - Testing with matrix Python versions
+  - Coverage generation and Codecov upload
+  - Linting (optional)
+  - Building wheels and source distributions
+  - Publishing to private PyPI
 
-#### **Python Package Workflows** (for libraries like `dpk-client`, `keepsake-services`)
-- `build-python-package.yml` - Build wheels and source distributions
-- `publish-python-package.yml` - Publish to private PyPI using twine
-- `test-python-package.yml` - Run tests with pytest and coverage
-- `lint-python-package.yml` - Run linting with ruff
+#### **AI Module Workflow** (for AI services like `image-ai`, `audio-ai`, `video-ai`, `text-ai`)
+- `test-and-build-ai.yml` - Comprehensive workflow that combines:
+  - Testing with pytest
+  - Coverage generation
+  - Docker image building with base image support
+  - Image pushing to GHCR with PR tags
+  - Optimized PR image reuse on merge
 
 #### **Future Workflows**
 - `deploy-k8s.yml` - Deploy to Kubernetes using Helm
-- `tag-image.yml` - Generate image tags
 - `security-scan.yml` - Scan images for vulnerabilities
 
 See `docs/reusable-workflows.md` for complete usage documentation.

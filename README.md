@@ -23,13 +23,9 @@ Standardized GitHub Actions workflows that all Keepsake repos can use via `workf
 ```
 .
 ├── .github/workflows/
-│   ├── build-base-images.yml    # Builds and pushes base images
-│   └── reusable/                 # Reusable workflows for all repos
-│       ├── build-image.yml
-│       ├── push-image.yml
-│       ├── build-python-package.yml
-│       ├── publish-python-package.yml
-│       └── ...
+│   ├── build-base-images.yml                    # Builds and pushes base images
+│   ├── test-and-build-ai.yml                   # Comprehensive workflow for AI modules
+│   └── test-build-publish-python-package.yml  # Comprehensive workflow for Python packages
 ├── base-images/                  # Base image Dockerfiles
 │   ├── fastapi/                  # FastAPI services base image
 │   ├── dagster/                  # Dagster services base image
@@ -128,14 +124,28 @@ FROM ${BASE_IMAGE} AS base-stage
 
 ### Using Reusable Workflows
 
-All Keepsake repos can use reusable workflows via `workflow_call`:
+All Keepsake repos can use comprehensive reusable workflows via `workflow_call`:
 
+**For Python Packages** (like `dpk-client`, `keepsake-services`):
 ```yaml
 jobs:
-  build:
-    uses: dpkimball/keepsake-images/.github/workflows/reusable/build-image.yml@master
+  ci:
+    uses: dpkimball/keepsake-images/.github/workflows/test-build-publish-python-package.yml@master
     with:
-      image_name: my-service
+      package_name: my-package
+      coverage_package_name: my_package
+      test_paths: tests
+      python_versions: '["3.10", "3.11", "3.12"]'
+    secrets: inherit
+```
+
+**For AI Modules** (like `image-ai`, `audio-ai`, `video-ai`, `text-ai`):
+```yaml
+jobs:
+  ci:
+    uses: dpkimball/keepsake-images/.github/workflows/test-and-build-ai.yml@master
+    with:
+      module_name: image-ai
       base_image: ghcr.io/dpkimball/keepsake-fastapi:latest
     secrets: inherit
 ```
