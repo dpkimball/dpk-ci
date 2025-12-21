@@ -25,10 +25,11 @@ jobs:
             if [ -f "$workflow" ]; then
               echo "Checking $workflow..."
               # Basic YAML validation using Python
-              python3 <<EOF
+              WORKFLOW_FILE="$workflow" python3 -c "
 import sys
 import yaml
-workflow_file = "$workflow"
+import os
+workflow_file = os.environ.get('WORKFLOW_FILE')
 try:
     with open(workflow_file, 'r') as f:
         yaml.safe_load(f)
@@ -39,7 +40,7 @@ except yaml.YAMLError as e:
 except Exception as e:
     print(f'❌ {workflow_file}: Error: {e}')
     sys.exit(1)
-EOF
+"
               if [ $? -ne 0 ]; then
                 exit 1
               fi
