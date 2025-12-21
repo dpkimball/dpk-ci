@@ -15,14 +15,6 @@ on:
       - 'base-images/dagster/Dockerfile.base'
       - 'base-images/frontend/Dockerfile.base'
       - '.github/workflows/build-base-images.yml'
-  push:
-    branches:
-      - master
-    paths:
-      - 'base-images/fastapi/Dockerfile.base'
-      - 'base-images/dagster/Dockerfile.base'
-      - 'base-images/frontend/Dockerfile.base'
-      - '.github/workflows/build-base-images.yml'
   schedule:
     # Rebuild base images weekly to pick up security updates
     - cron: '0 0 * * 0'
@@ -39,8 +31,8 @@ concurrency:
 
 jobs:
   build-fastapi-base:
-    # Run on PRs, master branch pushes, or manual dispatch
-    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/master' && github.event_name == 'push') || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    # Run on PRs, manual dispatch, or schedule
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest # GitHub-hosted - base image doesn't need private PyPI
     permissions:
       contents: read
@@ -103,8 +95,8 @@ jobs:
           # No PyPI build args needed as keepsake-services is excluded
 
   build-dagster-base:
-    # Run on PRs, master branch pushes, or manual dispatch
-    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/master' && github.event_name == 'push') || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    # Run on PRs, manual dispatch, or schedule
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest # GitHub-hosted - base image doesn't need private PyPI
     permissions:
       contents: read
@@ -157,10 +149,9 @@ jobs:
         with:
           images: ${{ env.IMAGE_REPO_DAGSTER_BASE }}
           tags: |
-            type=raw,value=latest,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
             type=sha,format=short,prefix=sha-
-            type=raw,value=deps-${{ steps.version_tags.outputs.hash }},enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-            type=raw,value=${{ steps.version_tags.outputs.date_tag }},enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+            type=raw,value=deps-${{ steps.version_tags.outputs.hash }},enable=${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+            type=raw,value=${{ steps.version_tags.outputs.date_tag }},enable=${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
             type=raw,value=pr-${{ github.event.pull_request.number }}-${{ github.sha }},enable=${{ github.event_name == 'pull_request' }}
 
       - name: Build and push Dagster base image
@@ -177,8 +168,8 @@ jobs:
           sbom: false
 
   build-frontend-base:
-    # Run on PRs, master branch pushes, or manual dispatch
-    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/master' && github.event_name == 'push') || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    # Run on PRs, manual dispatch, or schedule
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest # GitHub-hosted - frontend only needs public npm registry
     permissions:
       contents: read
