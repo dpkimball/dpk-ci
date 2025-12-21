@@ -1,0 +1,77 @@
+name: Validate Workflows
+
+# This workflow validates workflow files on pull requests
+# It ensures workflow syntax is correct and workflows can be parsed
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches:
+      - master
+
+jobs:
+  validate-workflows:
+    name: Validate Workflow Files
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Validate workflow syntax
+        run: |
+          echo "🔍 Validating workflow files..."
+          for workflow in .github/workflows/*.yml; do
+            if [ -f "$workflow" ]; then
+              echo "Checking $workflow..."
+              # Use actionlint if available, otherwise use yamllint
+              if command -v actionlint >/dev/null 2>&1; then
+                actionlint "$workflow" || exit 1
+              else
+                # Basic YAML validation using Python
+                python3 -c "
+import sys
+import yaml
+try:
+    with open('$workflow', 'r') as f:
+        yaml.safe_load(f)
+    print('✅ $workflow: Valid YAML')
+except yaml.YAMLError as e:
+    print(f'❌ $workflow: YAML error: {e}')
+    sys.exit(1)
+except Exception as e:
+    print(f'❌ $workflow: Error: {e}')
+    sys.exit(1)
+" || exit 1
+              fi
+            fi
+          done
+          echo "✅ All workflow files are valid!"
+
+      - name: Check for common issues
+        run: |
+          echo "🔍 Checking for common workflow issues..."
+          ISSUES=0
+          
+          # Check for secrets in if conditions (not allowed)
+          if grep -r "secrets\." .github/workflows/*.yml | grep -q "if:"; then
+            echo "❌ Found secrets in if conditions (not allowed in GitHub Actions)"
+            grep -rn "secrets\." .github/workflows/*.yml | grep "if:" || true
+            ISSUES=1
+          fi
+          
+          # Check for workflow_call workflows that might need pull_request trigger
+          echo "📋 Checking reusable workflows..."
+          for workflow in .github/workflows/*.yml; do
+            if grep -q "workflow_call:" "$workflow" && ! grep -q "pull_request:" "$workflow"; then
+              echo "ℹ️  $workflow is a reusable workflow (workflow_call only)"
+            fi
+          done
+          
+          if [ $ISSUES -eq 0 ]; then
+            echo "✅ No common issues found"
+          else
+            echo "❌ Found issues that need to be fixed"
+            exit 1
+          fi
+
