@@ -1,0 +1,106 @@
+name: Generate Client - Reusable
+
+# Reusable workflow to generate frontend client from backend API
+# Used by: keepsake, dpk-dashboard, and other services with frontend/backend split
+
+on:
+  workflow_call:
+    inputs:
+      # Paths configuration
+      backend_path:
+        description: 'Backend path (default: ./backend)'
+        required: false
+        type: string
+        default: './backend'
+      frontend_path:
+        description: 'Frontend path (default: ./frontend)'
+        required: false
+        type: string
+        default: './frontend'
+      generate_client_script:
+        description: 'Path to generate-client script (default: scripts/generate-client.sh)'
+        required: false
+        type: string
+        default: 'scripts/generate-client.sh'
+      client_output_path:
+        description: 'Path where generated client files are stored (default: frontend/src/client)'
+        required: false
+        type: string
+        default: 'frontend/src/client'
+      
+      # Python configuration
+      python_version:
+        description: 'Python version (default: 3.10)'
+        required: false
+        type: string
+        default: '3.10'
+    
+    secrets:
+      PAT_WORKFLOWGITACTION:
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  generate-client:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+      
+      - uses: actions/checkout@v6
+        if: ( github.event_name != 'pull_request' || github.secret_source == 'Actions' )
+        with:
+          ref: ${{ github.head_ref }}
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+      
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+      
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ inputs.python_version }}
+      
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.4.15"
+          enable-cache: true
+      
+      - name: Install dependencies
+        run: npm ci
+        working-directory: ${{ inputs.frontend_path }}
+      
+      - run: uv sync
+        working-directory: ${{ inputs.backend_path }}
+      
+      - run: uv run bash ${{ inputs.generate_client_script }}
+        env:
+          VIRTUAL_ENV: ${{ inputs.backend_path }}/.venv
+          ENVIRONMENT: production
+          SECRET_KEY: just-for-generating-client
+          POSTGRES_PASSWORD: just-for-generating-client
+          FIRST_SUPERUSER_PASSWORD: just-for-generating-client
+      
+      - name: Add changes to git
+        run: |
+          git config --local user.email "github-actions@github.com"
+          git config --local user.name "github-actions"
+          git add ${{ inputs.client_output_path }}
+      
+      - name: Push changes
+        if: ( github.event_name != 'pull_request' || github.secret_source == 'Actions' )
+        run: |
+          git diff --staged --quiet || git commit -m "✨ Autogenerate frontend client"
+          git push
+      
+      - name: Check changes
+        if: ( github.event_name == 'pull_request' && github.secret_source != 'Actions' )
+        run: |
+          git diff --staged --quiet || (echo "Changes detected in generated client, run ${{ inputs.generate_client_script }} and commit the changes" && exit 1)
+
