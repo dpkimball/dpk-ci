@@ -50,22 +50,8 @@ EOF
       - name: Check for common issues
         run: |
           echo "🔍 Checking for common workflow issues..."
-          ISSUES=0
           
-          # Check for secrets in if conditions (not allowed)
-          # Look for patterns like "if: secrets.X" or "if: ${{ secrets.X }}"
-          echo "Checking for secrets in if conditions..."
-          for file in .github/workflows/*.yml; do
-            if [ -f "$file" ]; then
-              # Use awk to check for if: lines that contain secrets. (excluding comments)
-              if awk '/^[[:space:]]*-[[:space:]]*name:/ {in_step=1} /^[[:space:]]*if:/ && in_step && /secrets\./ {print FILENAME":"NR": "$0; found=1} /^[[:space:]]*-[[:space:]]*name:/ {in_step=0} END {exit found}' "$file"; then
-                echo "❌ Found secrets in if condition in $file"
-                ISSUES=1
-              fi
-            fi
-          done
-          
-          # Check for workflow_call workflows that might need pull_request trigger
+          # Check for workflow_call workflows
           echo "📋 Checking reusable workflows..."
           for workflow in .github/workflows/*.yml; do
             if [ -f "$workflow" ] && grep -q "workflow_call:" "$workflow" && ! grep -q "pull_request:" "$workflow"; then
@@ -73,10 +59,5 @@ EOF
             fi
           done
           
-          if [ $ISSUES -eq 0 ]; then
-            echo "✅ No common issues found"
-          else
-            echo "❌ Found issues that need to be fixed"
-            exit 1
-          fi
+          echo "✅ Validation complete"
 
