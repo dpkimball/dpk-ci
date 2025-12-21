@@ -103,8 +103,6 @@ jobs:
       image_name: keepsake-image-ai
       working_dir: ./labs/keepsake-ai/image_ai
       test_dir: keepsake_image_ai/tests
-      python_version: "3.10"
-      base_image: ghcr.io/dpkimball/keepsake-fastapi:latest
     secrets: inherit
 ```
 
@@ -134,6 +132,34 @@ jobs:
 - `PRIVATE_PYPI_PASSWORD` (required): Private PyPI password
 - `PAT_WORKFLOWGITACTION` (required): GitHub token for pushing to GHCR
 - `GITHUB_TOKEN`: Automatically provided (for GitHub API access)
+
+---
+
+## Migration from Individual Workflows
+
+If you were previously using individual workflows (like `build-image.yml`, `test-python-package.yml`, etc.), these have been replaced by the comprehensive workflows above. The comprehensive workflows combine all the functionality into single, easier-to-use workflows.
+
+**Before (old individual workflows - no longer available):**
+```yaml
+jobs:
+  test:
+    uses: dpkimball/keepsake-images/.github/workflows/reusable/test-python-package.yml@master
+  build:
+    uses: dpkimball/keepsake-images/.github/workflows/reusable/build-python-package.yml@master
+  publish:
+    uses: dpkimball/keepsake-images/.github/workflows/reusable/publish-python-package.yml@master
+```
+
+**After (comprehensive workflow):**
+```yaml
+jobs:
+  ci:
+    uses: dpkimball/keepsake-images/.github/workflows/test-build-publish-python-package.yml@master
+    with:
+      package_name: my-package
+      # ... other inputs
+```
+>>>>>>> origin/master
 
 ---
 
