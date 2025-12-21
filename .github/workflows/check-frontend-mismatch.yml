@@ -61,7 +61,7 @@ jobs:
 
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.head_ref }}
+          ref: ${{ github.head_ref || github.ref }}
           clean: "false"
           token: ${{ secrets.PAT_WORKFLOWGITACTION }}
           path: ${{ env.REPO_DIR }}
