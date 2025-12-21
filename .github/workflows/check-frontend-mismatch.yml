@@ -2,6 +2,7 @@ name: Check Frontend Client Mismatch - Reusable
 
 # Reusable workflow to check if frontend client is in sync with backend API
 # Used by: keepsake, dpk-dashboard, and other services with frontend/backend split
+# This workflow only runs when called via workflow_call, not on push events
 
 on:
   workflow_call:
