@@ -51,7 +51,6 @@ on:
 jobs:
   check-client:
     runs-on: ${{ inputs.runner }}
-    if: github.event_name == 'workflow_call' || github.event_name == 'pull_request'
     env:
       REPO_DIR: repo-check-client-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
