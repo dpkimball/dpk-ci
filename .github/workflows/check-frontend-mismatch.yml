@@ -2,6 +2,9 @@ name: Check Frontend Client Mismatch - Reusable
 
 # Reusable workflow to check if frontend client is in sync with backend API
 # Used by: keepsake, dpk-dashboard, and other services with frontend/backend split
+# This workflow only runs when called via workflow_call, not on push events
+#
+# Fixed: Use step outputs instead of secrets in if conditions (GitHub Actions limitation)
 
 on:
   workflow_call:
@@ -61,7 +64,7 @@ jobs:
 
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.head_ref }}
+          ref: ${{ github.head_ref || github.ref }}
           clean: "false"
           token: ${{ secrets.PAT_WORKFLOWGITACTION }}
           path: ${{ env.REPO_DIR }}
@@ -76,8 +79,19 @@ jobs:
         with:
           enable-cache: true
 
+      - name: Check if PyPI secrets are available
+        id: check-pypi
+        env:
+          QA_URL: ${{ secrets.PRIVATE_PYPI_URL }}
+        run: |
+          if [[ -n "${QA_URL:-}" ]]; then
+            echo "pypi-available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "pypi-available=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Configure PyPI URLs
-        if: ${{ secrets.PRIVATE_PYPI_URL != '' }}
+        if: steps.check-pypi.outputs.pypi-available == 'true'
         env:
           QA_URL:  ${{ secrets.PRIVATE_PYPI_URL }}
           QA_USER: ${{ secrets.PRIVATE_PYPI_USERNAME }}
