@@ -76,7 +76,6 @@ jobs:
         with:
           images: ${{ env.IMAGE_REPO_FASTAPI_BASE }}
           tags: |
-            type=raw,value=latest,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
             type=sha,format=short,prefix=sha-
             type=raw,value=pr-${{ github.event.pull_request.number }}-${{ github.sha }},enable=${{ github.event_name == 'pull_request' }}
 
@@ -208,7 +207,6 @@ jobs:
         with:
           images: ${{ env.IMAGE_REPO_FRONTEND_BASE }}
           tags: |
-            type=raw,value=latest,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
             type=sha,format=short,prefix=sha-
             type=raw,value=pr-${{ github.event.pull_request.number }}-${{ github.sha }},enable=${{ github.event_name == 'pull_request' }}
 
