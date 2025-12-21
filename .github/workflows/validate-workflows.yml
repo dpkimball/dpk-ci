@@ -55,27 +55,20 @@ EOF
           # Check for secrets in if conditions (not allowed)
           # Look for patterns like "if: secrets.X" or "if: ${{ secrets.X }}"
           echo "Checking for secrets in if conditions..."
-          while IFS= read -r file; do
-            # Check each line that contains both "if:" and "secrets."
-            while IFS= read -r line; do
-              # Skip comment lines
-              if [[ "$line" =~ ^[[:space:]]*# ]]; then
-                continue
-              fi
-              # Check if line has if: and secrets. on the same line
-              if [[ "$line" =~ if:.*secrets\. ]]; then
-                echo "❌ Found secrets in if condition (not allowed):"
-                echo "   File: $file"
-                echo "   Line: $line"
+          for file in .github/workflows/*.yml; do
+            if [ -f "$file" ]; then
+              # Use awk to check for if: lines that contain secrets. (excluding comments)
+              if awk '/^[[:space:]]*-[[:space:]]*name:/ {in_step=1} /^[[:space:]]*if:/ && in_step && /secrets\./ {print FILENAME":"NR": "$0; found=1} /^[[:space:]]*-[[:space:]]*name:/ {in_step=0} END {exit found}' "$file"; then
+                echo "❌ Found secrets in if condition in $file"
                 ISSUES=1
               fi
-            done < <(grep -n "if:" "$file" | grep "secrets\." || true)
-          done < <(find .github/workflows -name "*.yml" -type f)
+            fi
+          done
           
           # Check for workflow_call workflows that might need pull_request trigger
           echo "📋 Checking reusable workflows..."
           for workflow in .github/workflows/*.yml; do
-            if grep -q "workflow_call:" "$workflow" && ! grep -q "pull_request:" "$workflow"; then
+            if [ -f "$workflow" ] && grep -q "workflow_call:" "$workflow" && ! grep -q "pull_request:" "$workflow"; then
               echo "ℹ️  $workflow is a reusable workflow (workflow_call only)"
             fi
           done
