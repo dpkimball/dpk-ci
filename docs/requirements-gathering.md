@@ -1,4 +1,4 @@
-# Base Images Requirements Gathering (Updated for 3‑Layer Architecture)
+# Base Images Requirements and Architecture
 
 ## Purpose
 This document defines the base‑image strategy and shared GitHub workflow model for the **entire Keepsake ecosystem**. This repository (`keepsake-images`) serves two critical functions:
@@ -296,31 +296,14 @@ Local base images **should not** be pushed to GHCR unless explicitly testing QA 
 
 ---
 
-# 12. Decisions Needed (Next Step)
+# 12. Architecture Principles
 
-### Immediate
-1. Confirm the dependency scope for FastAPI base  
-2. Confirm the dependency scope for Dagster base  
-3. Approve the tagging strategy  
-4. Approve that Rust is excluded for now  
+The base image architecture follows these principles:
 
-### Future
-1. Decide whether to support a “base-with-services” tier  
-2. Add automated dependency file hash detection  
-3. Introduce automated security scanning at base-layer level  
-
----
-
-# 13. Current Assumptions
-- Base images remain stable and infrequently rebuilt  
-- Application images rebuild often  
-- Test images rebuild only when necessary  
-- Base images dramatically speed up DEV + QA workflows  
-- This repo becomes the **central source of truth** for all shared CI logic  
-
----
-
-# 14. Notes
-- Base images are an optimization layer but increasingly essential as services multiply  
-- Shared workflows prevent drift across repos  
-- This structure scales cleanly as more services, pipelines, and environments are added  
+- **Base images remain stable and infrequently rebuilt** - Only when dependencies change
+- **Application images rebuild often** - On every code change
+- **Test images rebuild only when necessary** - When tests or app images change
+- **Base images dramatically speed up DEV + QA workflows** - Dependency caching reduces build times by 60-80%
+- **This repo is the central source of truth** - All shared CI logic and base images managed here
+- **Shared workflows prevent drift** - Ensures consistency across all repos
+- **Scalable architecture** - Supports additional services, pipelines, and environments

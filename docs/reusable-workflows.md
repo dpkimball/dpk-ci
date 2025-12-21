@@ -103,8 +103,6 @@ jobs:
       image_name: keepsake-image-ai
       working_dir: ./labs/keepsake-ai/image_ai
       test_dir: keepsake_image_ai/tests
-      python_version: "3.10"
-      base_image: ghcr.io/dpkimball/keepsake-fastapi:latest
     secrets: inherit
 ```
 
@@ -116,53 +114,24 @@ jobs:
 - `python_version` (optional): Python version (default: `3.10`)
 - `docker_registry` (optional): Docker registry (default: `ghcr.io`)
 - `runner` (optional): Runner type (default: `self-hosted`)
-- `base_image` (optional): Base image to use (e.g., `ghcr.io/dpkimball/keepsake-fastapi:latest`)
-- `test_args` (optional): Additional pytest arguments
-- `skip_test` (optional): Skip test job (default: `false`)
-- `skip_build` (optional): Skip build job (default: `false`)
+- `setup_test_dependencies_action` (optional): Path to custom setup action for test dependencies (e.g., `./.github/actions/setup-test-dependencies`)
 
 **Jobs:**
 - `test`: Runs tests with pytest, generates coverage
 - `build`: Builds Docker image with base image support, pushes to GHCR with PR tags
 
 **Features:**
-- Optimized PR image reuse on merge to master
+- Optimized PR image reuse on merge to master (reuses tested PR images instead of rebuilding)
 - Automatic PR tagging (`pr-{number}-{short_sha}`)
-- Base image support for faster builds
-- Coverage generation and reporting
+- Base image detection and SHA tagging for reproducible builds
+- Custom test dependency setup support via delegate pattern
 
 **Secrets:**
-- `PRIVATE_PYPI_URL` (optional): Private PyPI URL
-- `PRIVATE_PYPI_USERNAME` (optional): Private PyPI username
-- `PRIVATE_PYPI_PASSWORD` (optional): Private PyPI password
-- `GITHUB_TOKEN`: Automatically provided (for pushing to GHCR)
-
----
-
-## Migration from Individual Workflows
-
-If you were previously using individual workflows (like `build-image.yml`, `test-python-package.yml`, etc.), these have been replaced by the comprehensive workflows above. The comprehensive workflows combine all the functionality into single, easier-to-use workflows.
-
-**Before (old individual workflows - no longer available):**
-```yaml
-jobs:
-  test:
-    uses: dpkimball/keepsake-images/.github/workflows/reusable/test-python-package.yml@master
-  build:
-    uses: dpkimball/keepsake-images/.github/workflows/reusable/build-python-package.yml@master
-  publish:
-    uses: dpkimball/keepsake-images/.github/workflows/reusable/publish-python-package.yml@master
-```
-
-**After (comprehensive workflow):**
-```yaml
-jobs:
-  ci:
-    uses: dpkimball/keepsake-images/.github/workflows/test-build-publish-python-package.yml@master
-    with:
-      package_name: my-package
-      # ... other inputs
-```
+- `PRIVATE_PYPI_URL` (required): Private PyPI URL
+- `PRIVATE_PYPI_USERNAME` (required): Private PyPI username
+- `PRIVATE_PYPI_PASSWORD` (required): Private PyPI password
+- `PAT_WORKFLOWGITACTION` (required): GitHub token for pushing to GHCR
+- `GITHUB_TOKEN`: Automatically provided (for GitHub API access)
 
 ---
 
@@ -226,7 +195,6 @@ jobs:
       image_name: keepsake-image-ai
       working_dir: ./labs/keepsake-ai/image_ai
       test_dir: keepsake_image_ai/tests
-      base_image: ghcr.io/dpkimball/keepsake-fastapi:latest
     secrets: inherit
 ```
 
