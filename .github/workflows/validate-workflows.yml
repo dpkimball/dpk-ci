@@ -53,11 +53,24 @@ EOF
           ISSUES=0
           
           # Check for secrets in if conditions (not allowed)
-          if grep -r "secrets\." .github/workflows/*.yml | grep -q "if:"; then
-            echo "❌ Found secrets in if conditions (not allowed in GitHub Actions)"
-            grep -rn "secrets\." .github/workflows/*.yml | grep "if:" || true
-            ISSUES=1
-          fi
+          # Look for patterns like "if: secrets.X" or "if: ${{ secrets.X }}"
+          echo "Checking for secrets in if conditions..."
+          while IFS= read -r file; do
+            # Check each line that contains both "if:" and "secrets."
+            while IFS= read -r line; do
+              # Skip comment lines
+              if [[ "$line" =~ ^[[:space:]]*# ]]; then
+                continue
+              fi
+              # Check if line has if: and secrets. on the same line
+              if [[ "$line" =~ if:.*secrets\. ]]; then
+                echo "❌ Found secrets in if condition (not allowed):"
+                echo "   File: $file"
+                echo "   Line: $line"
+                ISSUES=1
+              fi
+            done < <(grep -n "if:" "$file" | grep "secrets\." || true)
+          done < <(find .github/workflows -name "*.yml" -type f)
           
           # Check for workflow_call workflows that might need pull_request trigger
           echo "📋 Checking reusable workflows..."
