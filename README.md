@@ -177,7 +177,7 @@ Base images are tagged with:
 
 - **`docs/requirements-gathering.md`**: Complete requirements and architecture documentation
 - **`docs/reusable-workflows.md`**: Documentation for all reusable workflows
-- **`docs/m.mmd`**: Mermaid diagram showing the architecture
+- **`docs/image-architecture.mmd`**: Mermaid diagram showing the Docker image architecture
 
 ## Secrets Required
 
