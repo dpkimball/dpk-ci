@@ -91,18 +91,18 @@ flowchart TD
 1. **Test Job**: Runs on push to master
    - Same as PR flow - validates merged code
 
-2. **Build Job** (if tests pass) - **Optimized**:
+2. **Build Job** (if tests pass):
    - Sets up Docker Buildx
    - Logs into container registry
-   - **NEW**: Finds merged PR for current SHA using `gh pr list`
-   - **NEW**: Attempts to pull existing PR image (`pr-{number}-{short_sha}`)
+   - Finds merged PR for current SHA using GitHub API
+   - Attempts to pull existing PR image (`pr-{number}-{short_sha}`)
    - **If PR image exists**:
      - Pulls the PR image
      - Retags with master tags (`sha-{short_sha}`, `master`, `latest`)
      - Pushes retagged images
-     - **Time saved**: ~58 minutes (retag takes seconds vs full rebuild)
+     - Time saved: retag takes seconds vs full rebuild (~58 minutes)
    - **If PR image doesn't exist**:
-     - Builds new image normally
+     - Builds image normally
      - Pushes with master tags
 
 ## Benefits

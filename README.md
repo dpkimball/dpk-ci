@@ -13,10 +13,9 @@ Base images contain all dependencies (Python packages, Node.js packages, system 
 - **Independent versioning**: Base images are versioned separately from application code
 
 ### Reusable Workflows
-Standardized GitHub Actions workflows that all Keepsake repos can use via `workflow_call`:
-- **Docker workflows**: Build and push images
-- **Python package workflows**: Build, test, lint, and publish Python libraries
-- **Utility workflows**: Setup Python, configure PyPI, etc.
+Comprehensive GitHub Actions workflows that all Keepsake repos can use via `workflow_call`:
+- **Python package workflow**: Complete test, build, and publish pipeline for Python libraries
+- **AI module workflow**: Complete test and Docker image build pipeline for AI services
 
 ## Structure
 
@@ -145,8 +144,10 @@ jobs:
   ci:
     uses: dpkimball/keepsake-images/.github/workflows/test-and-build-ai.yml@master
     with:
-      module_name: image-ai
-      base_image: ghcr.io/dpkimball/keepsake-fastapi:latest
+      project_name: image-ai
+      image_name: keepsake-image-ai
+      working_dir: ./labs/keepsake-ai/image_ai
+      test_dir: keepsake_image_ai/tests
     secrets: inherit
 ```
 
