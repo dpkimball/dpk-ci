@@ -10,50 +10,75 @@ on:
     branches:
       - master
 
+permissions:
+  contents: read
+
 jobs:
   validate-workflows:
     name: Validate Workflow Files
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install validation tools
-        run: |
-          set -euo pipefail
-          python3 -m pip install --upgrade pip
-          python3 -m pip install pyyaml
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
 
-      - name: Validate workflow YAML syntax
+      - name: Install YAML parser
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyyaml
+
+      - name: Validate workflow syntax (YAML)
         shell: bash
         run: |
           set -euo pipefail
           echo "🔍 Validating workflow files..."
           shopt -s nullglob
+
           for workflow in .github/workflows/*.yml .github/workflows/*.yaml; do
             echo "Checking $workflow..."
-            WORKFLOW_FILE="$workflow" python3 - <<'PY'
-import os, sys, yaml
+            python3 - "$workflow" <<'PY'
+import sys
+import yaml
 
-workflow_file = os.environ["WORKFLOW_FILE"]
+path = sys.argv[1]
 try:
-    with open(workflow_file, "r", encoding="utf-8") as f:
+    with open(path, "r", encoding="utf-8") as f:
         yaml.safe_load(f)
-    print(f"✅ {workflow_file}: Valid YAML")
+    print(f"✅ {path}: Valid YAML")
 except yaml.YAMLError as e:
-    print(f"❌ {workflow_file}: YAML error: {e}")
+    print(f"❌ {path}: YAML error: {e}")
     sys.exit(1)
 except Exception as e:
-    print(f"❌ {workflow_file}: Error: {e}")
+    print(f"❌ {path}: Error: {e}")
     sys.exit(1)
 PY
           done
+
           echo "✅ All workflow files are valid!"
 
-      - name: Run actionlint
-        uses: rhysd/actionlint@v1
+      - name: Setup Go (for actionlint)
+        uses: actions/setup-go@v5
         with:
-          fail-on-error: true
+          go-version: "stable"
+
+      - name: Install actionlint
+        shell: bash
+        run: |
+          set -euo pipefail
+          go install github.com/rhysd/actionlint/cmd/actionlint@latest
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+
+      - name: Run actionlint
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "🔍 Running actionlint against .github/workflows"
+          actionlint -color .github/workflows
 
       - name: Check for common issues
         shell: bash
@@ -64,7 +89,7 @@ PY
           echo "📋 Checking reusable workflows..."
           shopt -s nullglob
           for workflow in .github/workflows/*.yml .github/workflows/*.yaml; do
-            if grep -qE '^\s*workflow_call\s*:' "$workflow" && ! grep -qE '^\s*pull_request\s*:' "$workflow"; then
+            if grep -qE '^[[:space:]]*workflow_call:' "$workflow" && ! grep -qE '^[[:space:]]*pull_request:' "$workflow"; then
               echo "ℹ️  $workflow is a reusable workflow (workflow_call only)"
             fi
           done
