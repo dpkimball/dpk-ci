@@ -18,14 +18,6 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Install PyYAML
-        run: pip install pyyaml
-
       - name: Validate workflow syntax
         run: |
           echo "🔍 Validating workflow files..."
@@ -33,7 +25,7 @@ jobs:
             if [ -f "$workflow" ]; then
               echo "Checking $workflow..."
               # Basic YAML validation using Python
-              WORKFLOW_FILE="$workflow" python3 << 'PYTHON_SCRIPT'
+              WORKFLOW_FILE="$workflow" python3 -c "
 import sys
 import yaml
 import os
@@ -48,7 +40,7 @@ except yaml.YAMLError as e:
 except Exception as e:
     print(f'❌ {workflow_file}: Error: {e}')
     sys.exit(1)
-PYTHON_SCRIPT
+"
               if [ $? -ne 0 ]; then
                 exit 1
               fi
