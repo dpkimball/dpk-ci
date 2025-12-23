@@ -18,6 +18,11 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
 
+      - name: Install PyYAML
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install pyyaml
+
       - name: Validate workflow syntax
         run: |
           echo "🔍 Validating workflow files..."
