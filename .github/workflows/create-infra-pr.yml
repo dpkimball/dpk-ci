@@ -225,8 +225,10 @@ jobs:
 
       - name: Build PR body
         id: pr-body
+        env:
+          PR_BODY_INPUT: ${{ inputs.pr_body }}
         run: |
-          BODY="${{ inputs.pr_body }}"
+          BODY=$(printf '%s\n' "$PR_BODY_INPUT")
           
           # If no body provided, generate a default one
           if [[ -z "$BODY" ]]; then
