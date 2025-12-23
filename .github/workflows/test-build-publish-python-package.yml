@@ -178,7 +178,14 @@ jobs:
 
       - name: Install dependencies
         run: |
-          uv sync --dev --extra develop --extra test
+          # Support both [tool.uv] dev-dependencies and [project.optional-dependencies] patterns
+          if grep -q "\[tool.uv\]" pyproject.toml && grep -A 5 "\[tool.uv\]" pyproject.toml | grep -q "dev-dependencies"; then
+            echo "✅ Using [tool.uv] dev-dependencies pattern"
+            uv sync --dev --extra test
+          else
+            echo "✅ Using [project.optional-dependencies] develop pattern"
+            uv sync --dev --extra develop --extra test
+          fi
 
       - name: Run linting
         run: |
