@@ -226,9 +226,10 @@ jobs:
       - name: Build PR body
         id: pr-body
         run: |
-          # Use single quotes to prevent bash from interpreting backticks as command substitution
-          # GitHub Actions expands ${{ }} first, then bash sees the single-quoted string
-          BODY='${{ inputs.pr_body }}'
+          # Use printf to safely handle markdown with backticks and special characters
+          # This prevents bash from interpreting backticks as command substitution
+          # GitHub Actions expands ${{ }} first, then printf processes it safely
+          BODY=$(printf '%s\n' "${{ inputs.pr_body }}")
           
           # If no body provided, generate a default one
           if [[ -z "$BODY" ]]; then
