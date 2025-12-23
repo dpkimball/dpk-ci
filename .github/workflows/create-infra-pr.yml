@@ -226,7 +226,9 @@ jobs:
       - name: Build PR body
         id: pr-body
         run: |
-          BODY="${{ inputs.pr_body }}"
+          # Use single quotes to prevent bash from interpreting backticks as command substitution
+          # GitHub Actions expands ${{ }} first, then bash sees the single-quoted string
+          BODY='${{ inputs.pr_body }}'
           
           # If no body provided, generate a default one
           if [[ -z "$BODY" ]]; then
