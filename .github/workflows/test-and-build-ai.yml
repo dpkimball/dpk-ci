@@ -72,9 +72,9 @@ jobs:
   test:
     name: Test ${{ inputs.project_name }}
     runs-on: ${{ inputs.runner }}
-    # Run tests on both PRs and push events
-    # On PRs: run tests to validate changes
-    # On push: run tests to ensure merged code is valid
+    # Run tests on PRs to validate changes
+    # Skip tests on merge (push to master) since they already passed on the PR
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/master')
     defaults:
       run:
         working-directory: ${{ inputs.working_dir }}
