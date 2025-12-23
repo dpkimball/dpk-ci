@@ -74,7 +74,7 @@ jobs:
     runs-on: ${{ inputs.runner }}
     # Run tests on PRs to validate changes
     # Skip tests on merge (push to master) since they already passed on the PR
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/master')
+    if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/master') }}
     defaults:
       run:
         working-directory: ${{ inputs.working_dir }}
