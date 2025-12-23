@@ -79,7 +79,7 @@ jobs:
     runs-on: ${{ inputs.runner }}
     # Run tests unless skip_tests_on_merge is true
     # The calling workflow should set this to true when merging to master
-    if: inputs.skip_tests_on_merge == false
+    if: ${{ inputs.skip_tests_on_merge != true }}
     defaults:
       run:
         working-directory: ${{ inputs.working_dir }}
