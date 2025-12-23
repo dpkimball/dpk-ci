@@ -53,6 +53,11 @@ on:
         required: false
         type: string
         default: ''
+      skip_tests_on_merge:
+        description: 'Skip tests on merge to master (default: false, set to true to skip tests when event is push to master)'
+        required: false
+        type: boolean
+        default: false
 
     secrets:
       PRIVATE_PYPI_URL:
@@ -73,8 +78,8 @@ jobs:
     name: Test ${{ inputs.project_name }}
     runs-on: ${{ inputs.runner }}
     # Run tests on PRs to validate changes
-    # Skip tests on merge (push to master) since they already passed on the PR
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/master')
+    # Skip tests on merge (push to master) if skip_tests_on_merge is true
+    if: ${{ !inputs.skip_tests_on_merge || github.event_name != 'push' || github.ref != 'refs/heads/master' }}
     defaults:
       run:
         working-directory: ${{ inputs.working_dir }}
