@@ -134,9 +134,18 @@ jobs:
           UV_INDEX_URL="${UV_EXTRA_INDEX_URL:-https://pypi.org/simple}" uv pip install setuptools || true
           # uv sync will regenerate lock file if missing, using environment variables
           # This ensures lock files don't contain hardcoded IPs (aligned with keepsake-services)
-          # Install with develop extra to include pytest and other test dependencies
-          # Use explicit index flags to ensure both indexes are searched
-          uv sync --dev --extra develop --index-url "${UV_INDEX_URL}" --extra-index-url "${UV_EXTRA_INDEX_URL}"
+          # Install with dev dependencies
+          # Supports both patterns:
+          #   - [tool.uv] dev-dependencies (new pattern): --dev is sufficient
+          #   - [project.optional-dependencies] develop (old pattern): --extra develop needed
+          # Check which pattern is used and install accordingly
+          if grep -q "\[tool.uv\]" pyproject.toml && grep -A 5 "\[tool.uv\]" pyproject.toml | grep -q "dev-dependencies"; then
+            echo "✅ Using [tool.uv] dev-dependencies pattern"
+            uv sync --dev --index-url "${UV_INDEX_URL}" --extra-index-url "${UV_EXTRA_INDEX_URL}"
+          else
+            echo "✅ Using [project.optional-dependencies] develop pattern"
+            uv sync --dev --extra develop --index-url "${UV_INDEX_URL}" --extra-index-url "${UV_EXTRA_INDEX_URL}"
+          fi
 
       # Delegate to repo-specific test setup (if provided)
       # This allows each repo to install whatever test dependencies they need
