@@ -1,43 +1,40 @@
 name: Validate Workflows
 
+# This workflow validates workflow files on pull requests
+# It ensures workflow syntax is correct and workflows can be parsed
+
 on:
   pull_request:
     types: [opened, synchronize, reopened]
   push:
-    branches: [master]
-
-permissions:
-  contents: read
+    branches:
+      - master
 
 jobs:
   validate-workflows:
     name: Validate Workflow Files
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install YAML parser dependency (PyYAML)
+      - name: Install validation tools
         run: |
           set -euo pipefail
-          python -m pip install --upgrade pip
-          python -m pip install pyyaml
+          python3 -m pip install --upgrade pip
+          python3 -m pip install pyyaml
 
       - name: Validate workflow YAML syntax
+        shell: bash
         run: |
           set -euo pipefail
           echo "🔍 Validating workflow files..."
           shopt -s nullglob
           for workflow in .github/workflows/*.yml .github/workflows/*.yaml; do
             echo "Checking $workflow..."
-            WORKFLOW_FILE="$workflow" python - <<'PY'
+            WORKFLOW_FILE="$workflow" python3 - <<'PY'
 import os, sys, yaml
+
 workflow_file = os.environ["WORKFLOW_FILE"]
 try:
     with open(workflow_file, "r", encoding="utf-8") as f:
@@ -53,20 +50,23 @@ PY
           done
           echo "✅ All workflow files are valid!"
 
-      - name: Run actionlint (GitHub Actions workflow linter)
+      - name: Run actionlint
         uses: rhysd/actionlint@v1
         with:
-          files: ".github/workflows/*.yml .github/workflows/*.yaml"
+          fail-on-error: true
 
       - name: Check for common issues
+        shell: bash
         run: |
           set -euo pipefail
           echo "🔍 Checking for common workflow issues..."
+
           echo "📋 Checking reusable workflows..."
           shopt -s nullglob
           for workflow in .github/workflows/*.yml .github/workflows/*.yaml; do
-            if grep -qE '^[[:space:]]*workflow_call:' "$workflow" && ! grep -qE '^[[:space:]]*pull_request:' "$workflow"; then
+            if grep -qE '^\s*workflow_call\s*:' "$workflow" && ! grep -qE '^\s*pull_request\s*:' "$workflow"; then
               echo "ℹ️  $workflow is a reusable workflow (workflow_call only)"
             fi
           done
+
           echo "✅ Validation complete"
