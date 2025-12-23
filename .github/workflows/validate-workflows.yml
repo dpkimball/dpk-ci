@@ -17,7 +17,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5 # latest major release  [oai_citation:0‡GitHub](https://github.com/actions/checkout/releases?utm_source=chatgpt.com)
+        uses: actions/checkout@v4
 
       - name: Install YAML parser (PyYAML)
         run: |
@@ -30,27 +30,30 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           echo "🔍 Validating workflow files..."
+
           for workflow in .github/workflows/*.yml .github/workflows/*.yaml; do
             echo "Checking $workflow..."
             WORKFLOW_FILE="$workflow" python3 - <<'PY'
-          import os, sys, yaml
-          workflow_file = os.environ["WORKFLOW_FILE"]
-          try:
-            with open(workflow_file, "r", encoding="utf-8") as f:
-              yaml.safe_load(f)
-            print(f"✅ {workflow_file}: Valid YAML")
-          except yaml.YAMLError as e:
-            print(f"❌ {workflow_file}: YAML error: {e}")
-            sys.exit(1)
-          except Exception as e:
-            print(f"❌ {workflow_file}: Error: {e}")
-            sys.exit(1)
-          PY
+import os, sys, yaml
+
+workflow_file = os.environ["WORKFLOW_FILE"]
+try:
+    with open(workflow_file, "r", encoding="utf-8") as f:
+        yaml.safe_load(f)
+    print(f"✅ {workflow_file}: Valid YAML")
+except yaml.YAMLError as e:
+    print(f"❌ {workflow_file}: YAML error: {e}")
+    sys.exit(1)
+except Exception as e:
+    print(f"❌ {workflow_file}: Error: {e}")
+    sys.exit(1)
+PY
           done
+
           echo "✅ All workflow files are valid!"
 
       - name: Run actionlint
-        uses: rhysd/actionlint@v1  [oai_citation:1‡GitHub](https://github.com/marketplace/actions/rhysd-actionlint?utm_source=chatgpt.com)
+        uses: rhysd/actionlint@v1.6.27
 
       - name: Check for common issues
         run: |
