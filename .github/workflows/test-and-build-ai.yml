@@ -77,9 +77,9 @@ jobs:
   test:
     name: Test ${{ inputs.project_name }}
     runs-on: ${{ inputs.runner }}
-    # Run tests on PRs to validate changes
-    # Skip tests on merge (push to master) if skip_tests_on_merge is true
-    if: inputs.skip_tests_on_merge == false || github.event_name != 'push' || github.ref != 'refs/heads/master'
+    # Run tests unless skip_tests_on_merge is true
+    # The calling workflow should set this to true when merging to master
+    if: inputs.skip_tests_on_merge == false
     defaults:
       run:
         working-directory: ${{ inputs.working_dir }}
