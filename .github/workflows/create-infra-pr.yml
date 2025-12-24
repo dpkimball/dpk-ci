@@ -225,12 +225,11 @@ jobs:
 
       - name: Build PR body
         id: pr-body
-        env:
-          PR_BODY_INPUT: ${{ inputs.pr_body }}
         run: |
-          # Use environment variable to safely handle markdown with backticks
+          # Use variable to safely handle markdown with backticks
+          # GitHub Actions expands ${{ }} first, then we assign to variable
           # This prevents bash from interpreting backticks as command substitution
-          # GitHub Actions expands ${{ }} into the env var, then we read it safely
+          PR_BODY_INPUT="${{ inputs.pr_body }}"
           BODY="$PR_BODY_INPUT"
           
           # If no body provided, generate a default one
