@@ -226,15 +226,11 @@ jobs:
       - name: Build PR body
         id: pr-body
         env:
-          PR_BODY_INPUT: ${{ inputs.pr_body != '' && inputs.pr_body || '' }}
-          SOURCE_PR_NUMBER: ${{ inputs.source_pr_number != '' && inputs.source_pr_number || '' }}
-          SOURCE_SHA: ${{ inputs.source_sha != '' && inputs.source_sha || '' }}
           SOURCE_REPO: ${{ steps.source-repo.outputs.repo }}
           BACKEND_IMAGE_REPO: ${{ inputs.backend_image_repo }}
           BACKEND_IMAGE_TAG: ${{ inputs.backend_image_tag }}
           FRONTEND_IMAGE_REPO: ${{ inputs.frontend_image_repo }}
           FRONTEND_IMAGE_TAG: ${{ inputs.frontend_image_tag }}
-          PRESTART_CHART_PATH: ${{ inputs.prestart_chart_path != '' && inputs.prestart_chart_path || '' }}
           PRESTART_TAG: ${{ steps.prestart-tag.outputs.tag }}
           BACKEND_CHART_PATH: ${{ inputs.backend_chart_path }}
           FRONTEND_CHART_PATH: ${{ inputs.frontend_chart_path }}
@@ -242,6 +238,12 @@ jobs:
           # Use environment variables to safely handle markdown with backticks
           # GitHub Actions expands ${{ }} first, then we assign to variable
           # This prevents bash from interpreting backticks as command substitution
+          # Handle optional inputs directly to avoid parsing issues with empty strings
+          PR_BODY_INPUT="${{ inputs.pr_body }}"
+          SOURCE_PR_NUMBER="${{ inputs.source_pr_number }}"
+          SOURCE_SHA="${{ inputs.source_sha }}"
+          PRESTART_CHART_PATH="${{ inputs.prestart_chart_path }}"
+          
           # Handle empty strings by defaulting to empty if unset
           BODY="${PR_BODY_INPUT:-}"
           
@@ -295,11 +297,13 @@ jobs:
       - name: Build commit message
         id: commit-msg
         env:
-          COMMIT_MESSAGE: ${{ inputs.commit_message != '' && inputs.commit_message || '' }}
           BACKEND_IMAGE_TAG: ${{ inputs.backend_image_tag }}
-          SOURCE_PR_NUMBER: ${{ inputs.source_pr_number != '' && inputs.source_pr_number || '' }}
           SOURCE_REPO: ${{ steps.source-repo.outputs.repo }}
         run: |
+          # Handle optional inputs directly to avoid parsing issues with empty strings
+          COMMIT_MESSAGE="${{ inputs.commit_message }}"
+          SOURCE_PR_NUMBER="${{ inputs.source_pr_number }}"
+          
           # Handle empty strings by defaulting to empty if unset
           MSG="${COMMIT_MESSAGE:-}"
           
