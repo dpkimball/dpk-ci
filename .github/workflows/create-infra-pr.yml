@@ -225,7 +225,6 @@ jobs:
 
       - name: Build PR body
         id: pr-body
-        shell: bash
         env:
           SOURCE_REPO: ${{ steps.source-repo.outputs.repo }}
           BACKEND_IMAGE_REPO: ${{ inputs.backend_image_repo }}
@@ -235,6 +234,7 @@ jobs:
           PRESTART_TAG: ${{ steps.prestart-tag.outputs.tag }}
           BACKEND_CHART_PATH: ${{ inputs.backend_chart_path }}
           FRONTEND_CHART_PATH: ${{ inputs.frontend_chart_path }}
+        shell: bash
         run: |
           # Use environment variables to safely handle markdown with backticks
           # GitHub Actions expands ${{ }} first, then we assign to variable
