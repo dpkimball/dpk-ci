@@ -225,6 +225,7 @@ jobs:
 
       - name: Build PR body
         id: pr-body
+        shell: bash
         env:
           SOURCE_REPO: ${{ steps.source-repo.outputs.repo }}
           BACKEND_IMAGE_REPO: ${{ inputs.backend_image_repo }}
