@@ -267,6 +267,9 @@ jobs:
           cache-to: type=gha,mode=max
           provenance: false
           sbom: false
+          build-args: |
+            VITE_API_URL=http://qa.keepsake.local:31325
+            VITE_MEDIA_BASE_URL=http://qa.keepsake.local:30233/media
 
       - name: Export outputs
         id: backend-tags
