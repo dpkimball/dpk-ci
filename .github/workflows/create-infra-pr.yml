@@ -237,7 +237,7 @@ jobs:
           FRONTEND_CHART_PATH: ${{ inputs.frontend_chart_path }}
         run: |
           # Use environment variables to safely handle markdown with backticks
-          # GitHub Actions expands workflow expressions first (the ${{ ... }} syntax), then we assign to variables
+          # GitHub Actions expands workflow expressions first (e.g., ${{ github.sha }}), then we assign to variables
           # This prevents bash from interpreting backticks as command substitution
           # Handle optional inputs directly to avoid parsing issues with empty strings
           PR_BODY_INPUT="${{ inputs.pr_body }}"
