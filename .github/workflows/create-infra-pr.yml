@@ -244,6 +244,9 @@ jobs:
           # This prevents bash from interpreting backticks as command substitution
           # Handle empty strings by defaulting to empty if unset
           BODY="${PR_BODY_INPUT:-}"
+          SOURCE_PR_NUM="${SOURCE_PR_NUMBER:-}"
+          SOURCE_SHA_VAL="${SOURCE_SHA:-}"
+          PRESTART_CHART="${PRESTART_CHART_PATH:-}"
           
           # If no body provided, generate a default one
           if [[ -z "${BODY:-}" ]]; then
