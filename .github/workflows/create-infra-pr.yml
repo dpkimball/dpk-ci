@@ -145,15 +145,15 @@ jobs:
           fi
 
       - name: Checkout keepsake-infra
-        if: steps.validate-token.outputs.token-available == 'true'
-        uses: actions/checkout@v6
+        if: ${{ steps.validate-token.outputs.token-available == 'true' }}
+        uses: actions/checkout@v4
         with:
           repository: dpkimball/keepsake-infra
           token: ${{ secrets.PAT_WORKFLOWGITACTION }}
           path: infra
 
       - name: Update Helm values files
-        if: steps.validate-token.outputs.token-available == 'true'
+        if: ${{ steps.validate-token.outputs.token-available == 'true' }}
         working-directory: infra
         env:
           BACKEND_TAG: ${{ inputs.backend_image_tag }}
@@ -225,6 +225,7 @@ jobs:
 
       - name: Build PR body
         id: pr-body
+        shell: bash
         env:
           SOURCE_REPO: ${{ steps.source-repo.outputs.repo }}
           BACKEND_IMAGE_REPO: ${{ inputs.backend_image_repo }}
@@ -234,10 +235,9 @@ jobs:
           PRESTART_TAG: ${{ steps.prestart-tag.outputs.tag }}
           BACKEND_CHART_PATH: ${{ inputs.backend_chart_path }}
           FRONTEND_CHART_PATH: ${{ inputs.frontend_chart_path }}
-        shell: bash
         run: |
           # Use environment variables to safely handle markdown with backticks
-          # GitHub Actions expands ${{ }} first, then we assign to variable
+          # GitHub Actions expands workflow expressions first (the ${{ ... }} syntax), then we assign to variables
           # This prevents bash from interpreting backticks as command substitution
           # Handle optional inputs directly to avoid parsing issues with empty strings
           PR_BODY_INPUT="${{ inputs.pr_body }}"
