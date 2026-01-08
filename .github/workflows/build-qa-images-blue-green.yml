@@ -222,23 +222,38 @@ jobs:
           echo "environment=$ENV" >> "$GITHUB_OUTPUT"
           echo "Built tags: $TAGS"
 
+      - name: Format QA tags for docker/metadata-action
+        id: qa-tags-metadata
+        run: |
+          # docker/metadata-action expects one tag spec per line.
+          # We currently have a comma-separated list of raw tags, so convert to:
+          #   type=raw,value=qa-blue
+          #   type=raw,value=qa-blue-<sha>
+          TAGS="${{ steps.qa-tags.outputs.tags }}"
+          OUT=""
+          IFS=',' read -ra TAG_ARRAY <<< "$TAGS"
+          for tag in "${TAG_ARRAY[@]}"; do
+            OUT="${OUT}type=raw,value=${tag}"$'\n'
+          done
+          {
+            echo "tags<<EOF"
+            printf "%s" "$OUT"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Docker metadata for backend
         id: meta-backend
         uses: docker/metadata-action@v5
         with:
           images: ${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}/${{ inputs.backend_image_name }}
-          tags: |
-            type=raw,value=${{ steps.qa-tags.outputs.tags }}
-          sep-tags: ","
+          tags: ${{ steps.qa-tags-metadata.outputs.tags }}
 
       - name: Docker metadata for frontend
         id: meta-frontend
         uses: docker/metadata-action@v5
         with:
           images: ${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}/${{ inputs.frontend_image_name }}
-          tags: |
-            type=raw,value=${{ steps.qa-tags.outputs.tags }}
-          sep-tags: ","
+          tags: ${{ steps.qa-tags-metadata.outputs.tags }}
 
       - name: Build & push backend image
         uses: docker/build-push-action@v6
@@ -320,14 +335,28 @@ jobs:
           echo "tags=${TEST_TAGS}" >> "$GITHUB_OUTPUT"
           echo "Frontend-test tags: ${TEST_TAGS}"
 
+      - name: Format frontend-test tags for docker/metadata-action
+        id: frontend-test-tags-metadata
+        run: |
+          # docker/metadata-action expects one tag spec per line.
+          TAGS="${{ steps.frontend-test-tags.outputs.tags }}"
+          OUT=""
+          IFS=',' read -ra TAG_ARRAY <<< "$TAGS"
+          for tag in "${TAG_ARRAY[@]}"; do
+            OUT="${OUT}type=raw,value=${tag}"$'\n'
+          done
+          {
+            echo "tags<<EOF"
+            printf "%s" "$OUT"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Docker metadata for frontend-test
         id: meta-frontend-test
         uses: docker/metadata-action@v5
         with:
           images: ${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}/keepsake-frontend-test
-          tags: |
-            type=raw,value=${{ steps.frontend-test-tags.outputs.tags }}
-          sep-tags: ","
+          tags: ${{ steps.frontend-test-tags-metadata.outputs.tags }}
 
       - name: Build & push frontend-test image
         uses: docker/build-push-action@v6
