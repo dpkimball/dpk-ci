@@ -145,15 +145,15 @@ jobs:
           fi
 
       - name: Checkout keepsake-infra
-        if: ${{ steps.validate-token.outputs.token-available == 'true' }}
-        uses: actions/checkout@v4
+        if: steps.validate-token.outputs.token-available == 'true'
+        uses: actions/checkout@v6
         with:
           repository: dpkimball/keepsake-infra
           token: ${{ secrets.PAT_WORKFLOWGITACTION }}
           path: infra
 
       - name: Update Helm values files
-        if: ${{ steps.validate-token.outputs.token-available == 'true' }}
+        if: steps.validate-token.outputs.token-available == 'true'
         working-directory: infra
         env:
           BACKEND_TAG: ${{ inputs.backend_image_tag }}
