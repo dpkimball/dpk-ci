@@ -272,6 +272,77 @@ jobs:
             VITE_MEDIA_BASE_URL=http://qa.keepsake.local:30233/media
             # These build args ensure the frontend is built with correct API URLs for QA environment
 
+      - name: Get frontend-test-base tag
+        id: frontend-test-base-tag
+        run: |
+          # Extract the first tag from the comma-separated list
+          TAGS="${{ steps.qa-tags.outputs.tags }}"
+          FIRST_TAG=$(echo "$TAGS" | cut -d',' -f1)
+          TEST_BASE_TAG="${FIRST_TAG}-test-base"
+          FULL_TAG="${{ steps.registry-owner.outputs.owner }}/${{ inputs.frontend_image_name }}:${TEST_BASE_TAG}"
+          echo "tag=${FULL_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Frontend test base image tag: ${FULL_TAG}"
+
+      - name: Build & push frontend production image for testing
+        uses: docker/build-push-action@v6
+        id: frontend-test-base
+        with:
+          context: ${{ inputs.frontend_context }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.frontend-test-base-tag.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+          sbom: false
+          build-args: |
+            VITE_API_URL=http://keepsake-backend-service.qa.svc.cluster.local:8000/api
+            VITE_MEDIA_BASE_URL=http://qa.keepsake.local:30233/media
+            # Build frontend with internal service URL for testing inside cluster
+
+      - name: Generate frontend-test tags
+        id: frontend-test-tags
+        run: |
+          # Append -test to each tag
+          TAGS="${{ steps.qa-tags.outputs.tags }}"
+          TEST_TAGS=""
+          IFS=',' read -ra TAG_ARRAY <<< "$TAGS"
+          for tag in "${TAG_ARRAY[@]}"; do
+            if [[ -n "$TEST_TAGS" ]]; then
+              TEST_TAGS="${TEST_TAGS},"
+            fi
+            TEST_TAGS="${TEST_TAGS}${tag}-test"
+          done
+          echo "tags=${TEST_TAGS}" >> "$GITHUB_OUTPUT"
+          echo "Frontend-test tags: ${TEST_TAGS}"
+
+      - name: Docker metadata for frontend-test
+        id: meta-frontend-test
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.registry-owner.outputs.owner }}/keepsake-frontend-test
+          tags: |
+            type=raw,value=${{ steps.frontend-test-tags.outputs.tags }}
+          tag-semver: false
+          tag-custom-only: true
+
+      - name: Build & push frontend-test image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ inputs.frontend_context }}
+          file: ${{ inputs.frontend_context }}/Dockerfile.test
+          platforms: linux/amd64
+          push: true
+          pull: true
+          tags: ${{ steps.meta-frontend-test.outputs.tags }}
+          labels: ${{ steps.meta-frontend-test.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+          sbom: false
+          build-args: |
+            BASE_IMAGE=${{ steps.frontend-test-base-tag.outputs.tag }}
+
       - name: Export outputs
         id: backend-tags
         run: echo "tags=${{ steps.meta-backend.outputs.tags }}" >> "$GITHUB_OUTPUT"
