@@ -393,11 +393,21 @@ jobs:
 
       - name: Export outputs
         id: backend-tags
-        run: echo "tags=${{ steps.full-tags.outputs.backend }}" >> "$GITHUB_OUTPUT"
+        run: |
+          {
+            echo "tags<<EOF"
+            printf "%s" "${{ steps.full-tags.outputs.backend }}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
       
       - name: Export frontend tags
         id: frontend-tags
-        run: echo "tags=${{ steps.full-tags.outputs.frontend }}" >> "$GITHUB_OUTPUT"
+        run: |
+          {
+            echo "tags<<EOF"
+            printf "%s" "${{ steps.full-tags.outputs.frontend }}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Export short SHA
         id: sha
