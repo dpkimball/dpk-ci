@@ -222,6 +222,34 @@ jobs:
           echo "environment=$ENV" >> "$GITHUB_OUTPUT"
           echo "Built tags: $TAGS"
 
+      - name: Format full image tags (one per line)
+        id: full-tags
+        run: |
+          set -euo pipefail
+          REGISTRY_PREFIX="${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}"
+          TAGS="${{ steps.qa-tags.outputs.tags }}"
+
+          BACKEND_LINES=""
+          FRONTEND_LINES=""
+
+          IFS=',' read -ra TAG_ARRAY <<< "$TAGS"
+          for tag in "${TAG_ARRAY[@]}"; do
+            BACKEND_LINES="${BACKEND_LINES}${REGISTRY_PREFIX}/${{ inputs.backend_image_name }}:${tag}"$'\n'
+            FRONTEND_LINES="${FRONTEND_LINES}${REGISTRY_PREFIX}/${{ inputs.frontend_image_name }}:${tag}"$'\n'
+          done
+
+          {
+            echo "backend<<EOF"
+            printf "%s" "$BACKEND_LINES"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "frontend<<EOF"
+            printf "%s" "$FRONTEND_LINES"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Docker metadata for backend
         id: meta-backend
         uses: docker/metadata-action@v5
@@ -246,7 +274,7 @@ jobs:
           context: ${{ inputs.backend_context }}
           platforms: linux/amd64
           push: true
-          tags: ${{ steps.meta-backend.outputs.tags }}
+          tags: ${{ steps.full-tags.outputs.backend }}
           labels: ${{ steps.meta-backend.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -265,7 +293,7 @@ jobs:
           context: ${{ inputs.frontend_context }}
           platforms: linux/amd64
           push: true
-          tags: ${{ steps.meta-frontend.outputs.tags }}
+          tags: ${{ steps.full-tags.outputs.frontend }}
           labels: ${{ steps.meta-frontend.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -329,6 +357,23 @@ jobs:
             type=raw,value=${{ steps.frontend-test-tags.outputs.tags }}
           sep-tags: ","
 
+      - name: Format full frontend-test tags (one per line)
+        id: full-frontend-test-tags
+        run: |
+          set -euo pipefail
+          REGISTRY_PREFIX="${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}"
+          TAGS="${{ steps.frontend-test-tags.outputs.tags }}"
+          LINES=""
+          IFS=',' read -ra TAG_ARRAY <<< "$TAGS"
+          for tag in "${TAG_ARRAY[@]}"; do
+            LINES="${LINES}${REGISTRY_PREFIX}/keepsake-frontend-test:${tag}"$'\n'
+          done
+          {
+            echo "tags<<EOF"
+            printf "%s" "$LINES"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Build & push frontend-test image
         uses: docker/build-push-action@v6
         with:
@@ -337,7 +382,7 @@ jobs:
           platforms: linux/amd64
           push: true
           pull: true
-          tags: ${{ steps.meta-frontend-test.outputs.tags }}
+          tags: ${{ steps.full-frontend-test-tags.outputs.tags }}
           labels: ${{ steps.meta-frontend-test.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -348,11 +393,11 @@ jobs:
 
       - name: Export outputs
         id: backend-tags
-        run: echo "tags=${{ steps.meta-backend.outputs.tags }}" >> "$GITHUB_OUTPUT"
+        run: echo "tags=${{ steps.full-tags.outputs.backend }}" >> "$GITHUB_OUTPUT"
       
       - name: Export frontend tags
         id: frontend-tags
-        run: echo "tags=${{ steps.meta-frontend.outputs.tags }}" >> "$GITHUB_OUTPUT"
+        run: echo "tags=${{ steps.full-tags.outputs.frontend }}" >> "$GITHUB_OUTPUT"
 
       - name: Export short SHA
         id: sha
