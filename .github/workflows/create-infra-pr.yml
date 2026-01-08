@@ -226,23 +226,19 @@ jobs:
       - name: Build PR body
         id: pr-body
         env:
-          PR_BODY_INPUT: ${{ inputs.pr_body != '' && inputs.pr_body || '' }}
-          SOURCE_PR_NUMBER: ${{ inputs.source_pr_number != '' && inputs.source_pr_number || '' }}
-          SOURCE_SHA: ${{ inputs.source_sha != '' && inputs.source_sha || '' }}
+          PR_BODY_INPUT: ${{ inputs.pr_body }}
+          SOURCE_PR_NUMBER: ${{ inputs.source_pr_number }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
           SOURCE_REPO: ${{ steps.source-repo.outputs.repo }}
           BACKEND_IMAGE_REPO: ${{ inputs.backend_image_repo }}
           BACKEND_IMAGE_TAG: ${{ inputs.backend_image_tag }}
           FRONTEND_IMAGE_REPO: ${{ inputs.frontend_image_repo }}
           FRONTEND_IMAGE_TAG: ${{ inputs.frontend_image_tag }}
-          PRESTART_CHART_PATH: ${{ inputs.prestart_chart_path != '' && inputs.prestart_chart_path || '' }}
+          PRESTART_CHART_PATH: ${{ inputs.prestart_chart_path }}
           PRESTART_TAG: ${{ steps.prestart-tag.outputs.tag }}
           BACKEND_CHART_PATH: ${{ inputs.backend_chart_path }}
           FRONTEND_CHART_PATH: ${{ inputs.frontend_chart_path }}
         run: |
-          # Use environment variables to safely handle markdown with backticks
-          # GitHub Actions expands ${{ }} first, then we assign to variable
-          # This prevents bash from interpreting backticks as command substitution
-          # Handle empty strings by defaulting to empty if unset
           BODY="${PR_BODY_INPUT:-}"
           
           # If no body provided, generate a default one
@@ -295,9 +291,9 @@ jobs:
       - name: Build commit message
         id: commit-msg
         env:
-          COMMIT_MESSAGE: ${{ inputs.commit_message != '' && inputs.commit_message || '' }}
+          COMMIT_MESSAGE: ${{ inputs.commit_message }}
           BACKEND_IMAGE_TAG: ${{ inputs.backend_image_tag }}
-          SOURCE_PR_NUMBER: ${{ inputs.source_pr_number != '' && inputs.source_pr_number || '' }}
+          SOURCE_PR_NUMBER: ${{ inputs.source_pr_number }}
           SOURCE_REPO: ${{ steps.source-repo.outputs.repo }}
         run: |
           # Handle empty strings by defaulting to empty if unset
@@ -318,8 +314,8 @@ jobs:
           echo "EOF" >> "$GITHUB_OUTPUT"
 
       - name: Create PR in keepsake-infra
-        if: steps.validate-token.outputs.token-available == 'true'
-        uses: peter-evans/create-pull-request@v8
+        if: ${{ steps.validate-token.outputs.token-available == 'true' }}
+        uses: peter-evans/create-pull-request@v6
         with:
           token: ${{ secrets.PAT_WORKFLOWGITACTION }}
           path: infra
@@ -329,4 +325,3 @@ jobs:
           body: ${{ steps.pr-body.outputs.body }}
           labels: ${{ inputs.pr_labels }}
           delete-branch: true
-

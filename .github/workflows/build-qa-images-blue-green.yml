@@ -267,6 +267,10 @@ jobs:
           cache-to: type=gha,mode=max
           provenance: false
           sbom: false
+          build-args: |
+            VITE_API_URL=http://qa.keepsake.local:31325
+            VITE_MEDIA_BASE_URL=http://qa.keepsake.local:30233/media
+            # These build args ensure the frontend is built with correct API URLs for QA environment
 
       - name: Export outputs
         id: backend-tags
