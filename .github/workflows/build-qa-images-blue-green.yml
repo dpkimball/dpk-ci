@@ -227,14 +227,18 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}/${{ inputs.backend_image_name }}
-          tags: ${{ steps.qa-tags.outputs.tags }}
+          tags: |
+            type=raw,value=${{ steps.qa-tags.outputs.tags }}
+          sep-tags: ","
 
       - name: Docker metadata for frontend
         id: meta-frontend
         uses: docker/metadata-action@v5
         with:
           images: ${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}/${{ inputs.frontend_image_name }}
-          tags: ${{ steps.qa-tags.outputs.tags }}
+          tags: |
+            type=raw,value=${{ steps.qa-tags.outputs.tags }}
+          sep-tags: ","
 
       - name: Build & push backend image
         uses: docker/build-push-action@v6
@@ -323,8 +327,7 @@ jobs:
           images: ${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}/keepsake-frontend-test
           tags: |
             type=raw,value=${{ steps.frontend-test-tags.outputs.tags }}
-          tag-semver: false
-          tag-custom-only: true
+          sep-tags: ","
 
       - name: Build & push frontend-test image
         uses: docker/build-push-action@v6
