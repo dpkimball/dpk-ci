@@ -177,6 +177,9 @@ jobs:
     defaults:
       run:
         working-directory: ${{ inputs.working_dir }}
+    outputs:
+      local_tag: ${{ steps.local_meta.outputs.local_tag }}
+      short_sha: ${{ steps.sha.outputs.short }}
 
     steps:
       - name: Checkout code
@@ -264,16 +267,30 @@ jobs:
           
           echo "base_image=${BASE_IMAGE_TAG}" >> $GITHUB_OUTPUT
 
-      - name: Extract metadata
-        id: meta
+      - name: Extract metadata for local tags
+        id: local_meta
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          if [ "${{ steps.check.outputs.is_pr }}" = "true" ]; then
+            # PR: local tag only (no registry prefix)
+            LOCAL_TAG="${{ inputs.image_name }}:pr-${{ steps.check.outputs.pr_number }}-${SHORT_SHA}"
+            echo "local_tag=${LOCAL_TAG}" >> $GITHUB_OUTPUT
+            echo "✅ PR build - will tag locally as: ${LOCAL_TAG}"
+          else
+            # Master: local tag only (no registry prefix)
+            LOCAL_TAG="${{ inputs.image_name }}:sha-${SHORT_SHA}"
+            echo "local_tag=${LOCAL_TAG}" >> $GITHUB_OUTPUT
+            echo "✅ Master build - will tag locally as: ${LOCAL_TAG}"
+          fi
+
+      - name: Extract metadata for GHCR tags (for promotion)
+        id: ghcr_meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ inputs.docker_registry }}/${{ github.repository_owner }}/${{ inputs.image_name }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           tags: |
-            # PR tags: pr-{number}-{short_sha} (e.g., pr-123-a1b2c3d)
-            type=sha,format=short,prefix=pr-${{ steps.check.outputs.pr_number }}-,enable=${{ steps.check.outputs.is_pr == 'true' }}
-            # Merge tags: sha-{short_sha}, branch name, latest (for default branch)
+            # Only generate GHCR tags (used for promotion, not auto-push)
             type=sha,format=short,prefix=sha-,enable=${{ steps.check.outputs.is_pr != 'true' }}
             type=raw,value=${{ github.ref_name }},enable=${{ steps.check.outputs.is_pr != 'true' }}
             type=raw,value=latest,enable=${{ steps.check.outputs.is_pr != 'true' && github.ref == 'refs/heads/master' }}
@@ -285,18 +302,20 @@ jobs:
           pypi_username: ${{ secrets.PRIVATE_PYPI_USERNAME }}
           pypi_password: ${{ secrets.PRIVATE_PYPI_PASSWORD }}
 
-      - name: Try to reuse PR image or build
+      - name: Try to reuse local PR image (master only)
         id: image_action
+        if: steps.check.outputs.is_pr != 'true'
         run: |
-          if [ -n "${{ steps.check.outputs.source_pr_image }}" ]; then
-            echo "🔄 Attempting to reuse PR image: ${{ steps.check.outputs.source_pr_image }}"
-            # Try to pull the PR image
-            if docker pull "${{ steps.check.outputs.source_pr_image }}" 2>/dev/null; then
-              echo "✅ Found PR image - will retag instead of rebuilding"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          if [ -n "${{ steps.check.outputs.source_pr_number }}" ]; then
+            # Check if local PR image exists
+            PR_LOCAL_TAG="${{ inputs.image_name }}:pr-${{ steps.check.outputs.source_pr_number }}-${SHORT_SHA}"
+            if docker image inspect "${PR_LOCAL_TAG}" >/dev/null 2>&1; then
+              echo "✅ Found local PR image - will retag instead of rebuilding"
               echo "action=retag" >> $GITHUB_OUTPUT
-              echo "source_image=${{ steps.check.outputs.source_pr_image }}" >> $GITHUB_OUTPUT
+              echo "source_image=${PR_LOCAL_TAG}" >> $GITHUB_OUTPUT
             else
-              echo "⚠️  PR image not found or not accessible - will build normally"
+              echo "⚠️  Local PR image not found - will build normally"
               echo "action=build" >> $GITHUB_OUTPUT
             fi
           else
@@ -304,37 +323,24 @@ jobs:
             echo "action=build" >> $GITHUB_OUTPUT
           fi
 
-      - name: Retag and push PR image
-        if: steps.image_action.outputs.action == 'retag'
+      - name: Retag local PR image (master only)
+        if: steps.check.outputs.is_pr != 'true' && steps.image_action.outputs.action == 'retag'
         run: |
           SOURCE_IMAGE="${{ steps.image_action.outputs.source_image }}"
-          TAGS="${{ steps.meta.outputs.tags }}"
-          echo "🔄 Retagging PR image: ${SOURCE_IMAGE}"
-          echo "📋 Master tags to apply:"
-          echo "$TAGS" | sed 's/^/  - /'
-          # Parse tags (they're newline-separated from metadata action)
-          # Count tags first
-          TAG_COUNT=$(echo "$TAGS" | grep -v '^$' | wc -l | tr -d ' ')
-          echo "$TAGS" | while IFS= read -r TAG; do
-            if [ -n "$TAG" ]; then
-              FULL_TAG="${{ inputs.docker_registry }}/${{ github.repository_owner }}/${{ inputs.image_name }}:${TAG}"
-              echo "🏷️  Tagging as: ${FULL_TAG}"
-              docker tag "${SOURCE_IMAGE}" "${FULL_TAG}"
-              docker push "${FULL_TAG}"
-            fi
-          done
-          echo "✅ Successfully retagged and pushed PR image with ${TAG_COUNT} tag(s)"
+          LOCAL_TAG="${{ steps.local_meta.outputs.local_tag }}"
+          echo "🔄 Retagging local PR image: ${SOURCE_IMAGE} → ${LOCAL_TAG}"
+          docker tag "${SOURCE_IMAGE}" "${LOCAL_TAG}"
+          echo "✅ Successfully retagged local image"
           echo "⏱️  Time saved: ~58 minutes (retag took seconds vs full rebuild)"
 
-      - name: Build and push ${{ inputs.project_name }}
-        if: steps.image_action.outputs.action == 'build'
+      - name: Build locally (no push to GHCR)
+        if: steps.image_action.outputs.action != 'retag' || steps.check.outputs.is_pr == 'true'
         uses: docker/build-push-action@v5
         with:
           context: ${{ inputs.working_dir }}
           file: ${{ inputs.working_dir }}/Dockerfile
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          push: false
+          tags: ${{ steps.local_meta.outputs.local_tag }}
           build-args: |
             BASE_IMAGE=${{ steps.base_image.outputs.base_image }}
             PIP_INDEX_URL=${{ env.PIP_INDEX_URL }}
@@ -345,22 +351,23 @@ jobs:
           cache-to: type=gha,mode=max
 
   update-helm-values:
-    name: Update Helm Values
+    name: Update Helm Values (Local Image)
     needs: build
-    runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && inputs.helm_chart_path != ''
+    runs-on: ${{ inputs.runner }}
+    if: inputs.helm_chart_path != ''
     permissions:
       contents: write
       pull-requests: write
     env:
       HELM_VALUES_PATH: ${{ inputs.helm_chart_path }}
-      IMAGE_REPO: ${{ inputs.docker_registry }}/${{ github.repository_owner }}/${{ inputs.image_name }}
       SERVICE_NAME: ${{ inputs.image_name }}
     steps:
-      - name: Extract short SHA
-        id: sha
-        run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-
+      - name: Get local image tag from build job
+        id: get_tag
+        run: |
+          echo "local_tag=${{ needs.build.outputs.local_tag }}" >> $GITHUB_OUTPUT
+          echo "short_sha=${{ needs.build.outputs.short_sha }}" >> $GITHUB_OUTPUT
+      
       - name: Checkout keepsake-infra
         uses: actions/checkout@v4
         with:
@@ -382,34 +389,45 @@ jobs:
           && apt update \
           && apt install gh -y
 
-      - name: Update Helm values
+      - name: Update Helm values with local image
         working-directory: infra
         env:
           VALUES: ${{ env.HELM_VALUES_PATH }}
-          REPO: ${{ env.IMAGE_REPO }}
-          TAG: sha-${{ steps.sha.outputs.short }}
+          LOCAL_TAG: ${{ steps.get_tag.outputs.local_tag }}
         run: |
           set -euo pipefail
           test -f "$VALUES"
 
-          # Update image repository and tag
+          # Extract image name and tag from local tag (e.g., "text-decipher:pr-123-abc1234")
+          IMAGE_NAME=$(echo "$LOCAL_TAG" | cut -d':' -f1)
+          IMAGE_TAG=$(echo "$LOCAL_TAG" | cut -d':' -f2)
+          
+          # Update image repository (no registry prefix for local images) and tag
           if yq e '.image.repository' "$VALUES" >/dev/null 2>&1; then
-            yq -i '.image.repository = env(REPO)' "$VALUES"
-            yq -i '.image.tag = env(TAG)' "$VALUES"
+            yq -i ".image.repository = \"${IMAGE_NAME}\"" "$VALUES"
+            yq -i ".image.tag = \"${IMAGE_TAG}\"" "$VALUES"
           elif yq e '.image.tag' "$VALUES" >/dev/null 2>&1; then
-            yq -i '.image.repository = env(REPO)' "$VALUES"
-            yq -i '.image.tag = env(TAG)' "$VALUES"
+            yq -i ".image.repository = \"${IMAGE_NAME}\"" "$VALUES"
+            yq -i ".image.tag = \"${IMAGE_TAG}\"" "$VALUES"
           else
             echo "::error ::No known image fields in $VALUES"
             exit 1
           fi
+          
+          # Ensure pullPolicy is Never for local images
+          yq -i '.image.pullPolicy = "Never"' "$VALUES" || true
+          
+          echo "✅ Updated Helm values:"
+          echo "   repository: ${IMAGE_NAME}"
+          echo "   tag: ${IMAGE_TAG}"
+          echo "   pullPolicy: Never"
 
-      - name: Create PR with Helm chart update
+      - name: Create PR with Helm chart update (local image)
         working-directory: infra
         env:
           SVC: ${{ env.SERVICE_NAME }}
-          TAG: sha-${{ steps.sha.outputs.short }}
-          BRANCH_NAME: "ci/${SVC}-${TAG}"
+          LOCAL_TAG: ${{ steps.get_tag.outputs.local_tag }}
+          BRANCH_NAME: "ci/${SVC}-local-${{ steps.get_tag.outputs.short_sha }}"
           GH_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION }}
         run: |
           git config user.name "Keepsake Bot"
@@ -425,15 +443,14 @@ jobs:
             exit 0
           fi
           
-          git commit -m "ci(${SVC}): bump image to ${TAG}"
+          git commit -m "ci(${SVC}): update to local image ${LOCAL_TAG}"
           git push -u origin "$BRANCH_NAME" || git push -f origin "$BRANCH_NAME"
           
-          # Create PR using GitHub CLI (much faster than direct push, less throttling)
-          # PR creation is lightweight and doesn't trigger heavy operations
-          PR_BODY="Automated Helm chart update for ${SVC} to image tag ${TAG}. This PR was automatically created by the ${SVC} build workflow."
+          # Create PR using GitHub CLI (lightweight, no throttling)
+          PR_BODY="Automated Helm chart update for ${SVC} to local image ${LOCAL_TAG}. This PR references a local image built on the QA self-hosted runner. The image is available locally and can be tested in QA. To promote to GHCR, use the promotion workflow."
           gh pr create \
             --repo ${{ github.repository_owner }}/keepsake-infra \
-            --title "ci(${SVC}): bump image to ${TAG}" \
+            --title "ci(${SVC}): update to local image ${LOCAL_TAG}" \
             --body "$PR_BODY" \
             --base master \
             --head "$BRANCH_NAME" \
