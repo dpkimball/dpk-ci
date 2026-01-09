@@ -301,7 +301,7 @@ jobs:
           sbom: false
           build-args: |
             # Use same-origin API calls in the browser to avoid CORS; nginx proxies /api to BACKEND_SERVICE_NAME
-            VITE_API_URL=
+            VITE_API_URL=http://qa.keepsake.local:30004
             VITE_MEDIA_BASE_URL=http://qa.keepsake.local:30233/media
             # These build args ensure the frontend is built with correct API URLs for QA environment
 
