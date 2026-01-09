@@ -350,6 +350,13 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Export short SHA
+        id: sha
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          echo "short=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "✅ Short SHA: ${SHORT_SHA}"
+
   update-helm-values:
     name: Update Helm Values (Local Image)
     needs: build
