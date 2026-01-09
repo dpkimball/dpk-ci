@@ -351,6 +351,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master' && inputs.helm_chart_path != ''
     permissions:
       contents: write
+      pull-requests: write
     env:
       HELM_VALUES_PATH: ${{ inputs.helm_chart_path }}
       IMAGE_REPO: ${{ inputs.docker_registry }}/${{ github.repository_owner }}/${{ inputs.image_name }}
@@ -371,6 +372,15 @@ jobs:
         run: |
           curl -sSL https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 -o yq
           chmod +x yq && sudo mv yq /usr/local/bin/yq
+
+      - name: Setup GitHub CLI
+        run: |
+          type -p curl >/dev/null || (apt update && apt install curl -y)
+          curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
+          && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
+          && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
+          && apt update \
+          && apt install gh -y
 
       - name: Update Helm values
         working-directory: infra
@@ -394,14 +404,38 @@ jobs:
             exit 1
           fi
 
-      - name: Commit and push
+      - name: Create PR with Helm chart update
         working-directory: infra
         env:
           SVC: ${{ env.SERVICE_NAME }}
           TAG: sha-${{ steps.sha.outputs.short }}
+          BRANCH_NAME: "ci/${SVC}-${TAG}"
+          GH_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION }}
         run: |
           git config user.name "Keepsake Bot"
           git config user.email "bot@keepsake.local"
+          
+          # Create branch and commit
+          git checkout -b "$BRANCH_NAME" || git checkout "$BRANCH_NAME"
           git add "$HELM_VALUES_PATH"
-          git commit -m "ci(${SVC}): bump image to ${TAG}" || echo "No changes to commit"
-          git push
+          
+          # Only create PR if there are changes
+          if git diff --staged --quiet; then
+            echo "No changes to commit, skipping PR creation"
+            exit 0
+          fi
+          
+          git commit -m "ci(${SVC}): bump image to ${TAG}"
+          git push -u origin "$BRANCH_NAME" || git push -f origin "$BRANCH_NAME"
+          
+          # Create PR using GitHub CLI (much faster than direct push, less throttling)
+          # PR creation is lightweight and doesn't trigger heavy operations
+          PR_BODY="Automated Helm chart update for ${SVC} to image tag ${TAG}. This PR was automatically created by the ${SVC} build workflow."
+          gh pr create \
+            --repo ${{ github.repository_owner }}/keepsake-infra \
+            --title "ci(${SVC}): bump image to ${TAG}" \
+            --body "$PR_BODY" \
+            --base master \
+            --head "$BRANCH_NAME" \
+            --label "automated" \
+            || echo "PR may already exist, continuing..."
