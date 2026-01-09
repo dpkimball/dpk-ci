@@ -53,6 +53,13 @@ on:
         required: false
         type: string
         default: ''
+      
+      # Optional: Helm chart update configuration
+      helm_chart_path:
+        description: 'Path to Helm values file in keepsake-infra to update (e.g., charts/dagster-text-decipher/values-qa.yaml). If not provided, Helm chart will not be updated.'
+        required: false
+        type: string
+        default: ''
 
     secrets:
       PRIVATE_PYPI_URL:
@@ -336,3 +343,65 @@ jobs:
             UV_EXTRA_INDEX_URL=${{ env.UV_EXTRA_INDEX_URL }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  update-helm-values:
+    name: Update Helm Values
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && inputs.helm_chart_path != ''
+    permissions:
+      contents: write
+    env:
+      HELM_VALUES_PATH: ${{ inputs.helm_chart_path }}
+      IMAGE_REPO: ${{ inputs.docker_registry }}/${{ github.repository_owner }}/${{ inputs.image_name }}
+      SERVICE_NAME: ${{ inputs.image_name }}
+    steps:
+      - name: Extract short SHA
+        id: sha
+        run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout keepsake-infra
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/keepsake-infra
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          path: infra
+
+      - name: Install yq
+        run: |
+          curl -sSL https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 -o yq
+          chmod +x yq && sudo mv yq /usr/local/bin/yq
+
+      - name: Update Helm values
+        working-directory: infra
+        env:
+          VALUES: ${{ env.HELM_VALUES_PATH }}
+          REPO: ${{ env.IMAGE_REPO }}
+          TAG: sha-${{ steps.sha.outputs.short }}
+        run: |
+          set -euo pipefail
+          test -f "$VALUES"
+
+          # Update image repository and tag
+          if yq e '.image.repository' "$VALUES" >/dev/null 2>&1; then
+            yq -i '.image.repository = env(REPO)' "$VALUES"
+            yq -i '.image.tag = env(TAG)' "$VALUES"
+          elif yq e '.image.tag' "$VALUES" >/dev/null 2>&1; then
+            yq -i '.image.repository = env(REPO)' "$VALUES"
+            yq -i '.image.tag = env(TAG)' "$VALUES"
+          else
+            echo "::error ::No known image fields in $VALUES"
+            exit 1
+          fi
+
+      - name: Commit and push
+        working-directory: infra
+        env:
+          SVC: ${{ env.SERVICE_NAME }}
+          TAG: sha-${{ steps.sha.outputs.short }}
+        run: |
+          git config user.name "Keepsake Bot"
+          git config user.email "bot@keepsake.local"
+          git add "$HELM_VALUES_PATH"
+          git commit -m "ci(${SVC}): bump image to ${TAG}" || echo "No changes to commit"
+          git push
