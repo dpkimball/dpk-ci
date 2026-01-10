@@ -273,9 +273,9 @@ jobs:
         id: local_meta
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
-          # Use localhost (same as DEV) - runner and QA cluster are on the same machine
-          # localhost:30500 works because everything runs on the same host
-          LOCAL_REGISTRY="localhost:30500"
+          # Use 127.0.0.1 instead of localhost (buildx container can't resolve localhost to IPv4)
+          # Buildx builder runs in container and needs explicit IPv4 address
+          LOCAL_REGISTRY="127.0.0.1:30500"
           if [ "${{ steps.check.outputs.is_pr }}" = "true" ]; then
             # PR: push to local registry with PR tag
             LOCAL_TAG="${LOCAL_REGISTRY}/${{ inputs.image_name }}:pr-${{ steps.check.outputs.pr_number }}-${SHORT_SHA}"
