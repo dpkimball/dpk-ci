@@ -346,6 +346,17 @@ jobs:
           echo "✅ Successfully retagged and pushed to local registry"
           echo "⏱️  Time saved: ~58 minutes (retag took seconds vs full rebuild)"
 
+
+      - name: Configure Docker for insecure registry
+        run: |
+          # Configure Docker daemon to allow HTTP for local registry
+          echo "🔧 Configuring Docker to allow HTTP for 192.168.86.47:30500"
+          sudo mkdir -p /etc/docker
+          echo '{"insecure-registries": ["192.168.86.47:30500"]}' | sudo tee /etc/docker/daemon.json >/dev/null
+          sudo systemctl restart docker || sudo service docker restart || true
+          # Wait for Docker to restart
+          sleep 5
+          docker info | grep -i "insecure registries" || echo "⚠️  Could not verify insecure registry config"
       - name: Build and push to local registry
         if: steps.image_action.outputs.action != 'retag' || steps.check.outputs.is_pr == 'true'
         uses: docker/build-push-action@v5
