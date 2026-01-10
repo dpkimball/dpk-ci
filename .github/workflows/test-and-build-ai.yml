@@ -273,9 +273,9 @@ jobs:
         id: local_meta
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
-          # Use 127.0.0.1 instead of localhost (buildx container can't resolve localhost to IPv4)
-          # Buildx builder runs in container and needs explicit IPv4 address
-          LOCAL_REGISTRY="127.0.0.1:30500"
+          # Use host.docker.internal to reach host from buildx container
+          # This works if Docker is configured to support host.docker.internal
+          LOCAL_REGISTRY="host.docker.internal:30500"
           if [ "${{ steps.check.outputs.is_pr }}" = "true" ]; then
             # PR: push to local registry with PR tag
             LOCAL_TAG="${LOCAL_REGISTRY}/${{ inputs.image_name }}:pr-${{ steps.check.outputs.pr_number }}-${SHORT_SHA}"
