@@ -205,7 +205,9 @@ jobs:
             echo "Current SHA: $GITHUB_SHA (short: $SHORT_SHA)"
             # Use GitHub API to find PRs associated with this commit SHA
             # This is more reliable than searching through PR list
-            PR_DATA=$(gh api repos/${{ github.repository }}/commits/${GITHUB_SHA}/pulls --jq '.[0]' 2>/dev/null || echo 'null')
+            PR_DATA=$(curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
+              "https://api.github.com/repos/${{ github.repository }}/commits/${GITHUB_SHA}/pulls" | \
+              jq '.[0]' 2>/dev/null || echo 'null')
             if [ "$PR_DATA" != "null" ] && [ -n "$PR_DATA" ]; then
               PR_NUM=$(echo "$PR_DATA" | jq -r '.number // empty')
               PR_HEAD_SHA=$(echo "$PR_DATA" | jq -r '.head.sha // empty')
@@ -248,8 +250,8 @@ jobs:
           BASE_IMAGE_REPO="${{ inputs.docker_registry }}/${{ github.repository_owner }}/${BASE_IMAGE_NAME}"
           
           # Query GHCR for the latest SHA tag (tags are prefixed with 'sha-')
-          # Use gh CLI to list tags and find the most recent sha-* tag
-          LATEST_SHA_TAG=$(gh api \
+          # Use curl to list tags and find the most recent sha-* tag
+          LATEST_SHA_TAG=$(curl -s \
             -H "Accept: application/vnd.github+json" \
             "https://ghcr.io/v2/${{ github.repository_owner }}/${BASE_IMAGE_NAME}/tags/list" \
             2>/dev/null | \
@@ -390,14 +392,6 @@ jobs:
           mv yq ~/.local/bin/yq
           echo "$HOME/.local/bin" >> $GITHUB_PATH
 
-      - name: Setup GitHub CLI
-        run: |
-          type -p curl >/dev/null || (apt update && apt install curl -y)
-          curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
-          && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
-          && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
-          && apt update \
-          && apt install gh -y
 
       - name: Update Helm values with local image
         working-directory: infra
@@ -433,36 +427,18 @@ jobs:
           echo "   pullPolicy: Never"
 
       - name: Create PR with Helm chart update (local image)
-        working-directory: infra
-        env:
-          SVC: ${{ env.SERVICE_NAME }}
-          LOCAL_TAG: ${{ steps.get_tag.outputs.local_tag }}
-          BRANCH_NAME: "ci/${SVC}-local-${{ steps.get_tag.outputs.short_sha }}"
-          GH_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION }}
-        run: |
-          git config user.name "Keepsake Bot"
-          git config user.email "bot@keepsake.local"
-          
-          # Create branch and commit
-          git checkout -b "$BRANCH_NAME" || git checkout "$BRANCH_NAME"
-          git add "$HELM_VALUES_PATH"
-          
-          # Only create PR if there are changes
-          if git diff --staged --quiet; then
-            echo "No changes to commit, skipping PR creation"
-            exit 0
-          fi
-          
-          git commit -m "ci(${SVC}): update to local image ${LOCAL_TAG}"
-          git push -u origin "$BRANCH_NAME" || git push -f origin "$BRANCH_NAME"
-          
-          # Create PR using GitHub CLI (lightweight, no throttling)
-          PR_BODY="Automated Helm chart update for ${SVC} to local image ${LOCAL_TAG}. This PR references a local image built on the QA self-hosted runner. The image is available locally and can be tested in QA. To promote to GHCR, use the promotion workflow."
-          gh pr create \
-            --repo ${{ github.repository_owner }}/keepsake-infra \
-            --title "ci(${SVC}): update to local image ${LOCAL_TAG}" \
-            --body "$PR_BODY" \
-            --base master \
-            --head "$BRANCH_NAME" \
-            --label "automated" \
-            || echo "PR may already exist, continuing..."
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          path: infra
+          commit-message: "ci(${{ env.SERVICE_NAME }}): update to local image ${{ steps.get_tag.outputs.local_tag }}"
+          branch: "ci/${{ env.SERVICE_NAME }}-local-${{ steps.get_tag.outputs.short_sha }}"
+          title: "ci(${{ env.SERVICE_NAME }}): update to local image ${{ steps.get_tag.outputs.local_tag }}"
+          body: |
+            Automated Helm chart update for ${{ env.SERVICE_NAME }} to local image ${{ steps.get_tag.outputs.local_tag }}.
+            
+            This PR references a **local image** built on the QA self-hosted runner. The image is available locally and can be tested in QA.
+            
+            **To promote to GHCR:** Use the promotion workflow to push this image to GitHub Container Registry.
+          labels: automated
+          delete-branch: true
