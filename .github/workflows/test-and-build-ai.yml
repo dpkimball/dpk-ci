@@ -269,20 +269,23 @@ jobs:
           
           echo "base_image=${BASE_IMAGE_TAG}" >> $GITHUB_OUTPUT
 
-      - name: Extract metadata for local tags
+      - name: Extract metadata for local registry tags
         id: local_meta
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
+          LOCAL_REGISTRY="qa.keepsake.local:30500"
           if [ "${{ steps.check.outputs.is_pr }}" = "true" ]; then
-            # PR: local tag only (no registry prefix)
-            LOCAL_TAG="${{ inputs.image_name }}:pr-${{ steps.check.outputs.pr_number }}-${SHORT_SHA}"
+            # PR: push to local registry with PR tag
+            LOCAL_TAG="${LOCAL_REGISTRY}/${{ inputs.image_name }}:pr-${{ steps.check.outputs.pr_number }}-${SHORT_SHA}"
             echo "local_tag=${LOCAL_TAG}" >> $GITHUB_OUTPUT
-            echo "✅ PR build - will tag locally as: ${LOCAL_TAG}"
+            echo "local_registry=${LOCAL_REGISTRY}" >> $GITHUB_OUTPUT
+            echo "✅ PR build - will push to local registry as: ${LOCAL_TAG}"
           else
-            # Master: local tag only (no registry prefix)
-            LOCAL_TAG="${{ inputs.image_name }}:sha-${SHORT_SHA}"
+            # Master: push to local registry with SHA tag
+            LOCAL_TAG="${LOCAL_REGISTRY}/${{ inputs.image_name }}:sha-${SHORT_SHA}"
             echo "local_tag=${LOCAL_TAG}" >> $GITHUB_OUTPUT
-            echo "✅ Master build - will tag locally as: ${LOCAL_TAG}"
+            echo "local_registry=${LOCAL_REGISTRY}" >> $GITHUB_OUTPUT
+            echo "✅ Master build - will push to local registry as: ${LOCAL_TAG}"
           fi
 
       - name: Extract metadata for GHCR tags (for promotion)
@@ -325,23 +328,26 @@ jobs:
             echo "action=build" >> $GITHUB_OUTPUT
           fi
 
-      - name: Retag local PR image (master only)
+      - name: Retag and push local PR image (master only)
         if: steps.check.outputs.is_pr != 'true' && steps.image_action.outputs.action == 'retag'
         run: |
           SOURCE_IMAGE="${{ steps.image_action.outputs.source_image }}"
           LOCAL_TAG="${{ steps.local_meta.outputs.local_tag }}"
+          LOCAL_REGISTRY="${{ steps.local_meta.outputs.local_registry }}"
           echo "🔄 Retagging local PR image: ${SOURCE_IMAGE} → ${LOCAL_TAG}"
           docker tag "${SOURCE_IMAGE}" "${LOCAL_TAG}"
-          echo "✅ Successfully retagged local image"
+          echo "📤 Pushing to local registry: ${LOCAL_TAG}"
+          docker push "${LOCAL_TAG}"
+          echo "✅ Successfully retagged and pushed to local registry"
           echo "⏱️  Time saved: ~58 minutes (retag took seconds vs full rebuild)"
 
-      - name: Build locally (no push to GHCR)
+      - name: Build and push to local registry
         if: steps.image_action.outputs.action != 'retag' || steps.check.outputs.is_pr == 'true'
         uses: docker/build-push-action@v5
         with:
           context: ${{ inputs.working_dir }}
           file: ${{ inputs.working_dir }}/Dockerfile
-          push: false
+          push: true
           tags: ${{ steps.local_meta.outputs.local_tag }}
           build-args: |
             BASE_IMAGE=${{ steps.base_image.outputs.base_image }}
@@ -393,7 +399,7 @@ jobs:
           echo "$HOME/.local/bin" >> $GITHUB_PATH
 
 
-      - name: Update Helm values with local image
+      - name: Update Helm values with local registry image
         working-directory: infra
         env:
           VALUES: ${{ env.HELM_VALUES_PATH }}
@@ -402,29 +408,41 @@ jobs:
           set -euo pipefail
           test -f "$VALUES"
 
-          # Extract image name and tag from local tag (e.g., "text-decipher:pr-123-abc1234")
-          IMAGE_NAME=$(echo "$LOCAL_TAG" | cut -d':' -f1)
-          IMAGE_TAG=$(echo "$LOCAL_TAG" | cut -d':' -f2)
+          # Extract registry URL, image name, and tag from local tag (e.g., "qa.keepsake.local:30500/text-decipher:pr-123-abc1234")
+          # Format: <registry>/<image>:<tag>
+          if echo "$LOCAL_TAG" | grep -q "/"; then
+            # Has registry prefix
+            REGISTRY_AND_IMAGE=$(echo "$LOCAL_TAG" | cut -d':' -f1)
+            IMAGE_TAG=$(echo "$LOCAL_TAG" | cut -d':' -f2-)
+            IMAGE_NAME=$(echo "$REGISTRY_AND_IMAGE" | cut -d'/' -f2-)
+            REGISTRY_URL=$(echo "$REGISTRY_AND_IMAGE" | cut -d'/' -f1)
+            FULL_REPOSITORY="${REGISTRY_AND_IMAGE}"
+          else
+            # No registry prefix (fallback)
+            IMAGE_NAME=$(echo "$LOCAL_TAG" | cut -d':' -f1)
+            IMAGE_TAG=$(echo "$LOCAL_TAG" | cut -d':' -f2)
+            FULL_REPOSITORY="${IMAGE_NAME}"
+          fi
           
-          # Update image repository (no registry prefix for local images) and tag
+          # Update image repository (with registry prefix) and tag
           if yq e '.image.repository' "$VALUES" >/dev/null 2>&1; then
-            yq -i ".image.repository = \"${IMAGE_NAME}\"" "$VALUES"
+            yq -i ".image.repository = \"${FULL_REPOSITORY}\"" "$VALUES"
             yq -i ".image.tag = \"${IMAGE_TAG}\"" "$VALUES"
           elif yq e '.image.tag' "$VALUES" >/dev/null 2>&1; then
-            yq -i ".image.repository = \"${IMAGE_NAME}\"" "$VALUES"
+            yq -i ".image.repository = \"${FULL_REPOSITORY}\"" "$VALUES"
             yq -i ".image.tag = \"${IMAGE_TAG}\"" "$VALUES"
           else
             echo "::error ::No known image fields in $VALUES"
             exit 1
           fi
           
-          # Ensure pullPolicy is Never for local images
-          yq -i '.image.pullPolicy = "Never"' "$VALUES" || true
+          # Ensure pullPolicy is Always for local registry images
+          yq -i '.image.pullPolicy = "Always"' "$VALUES" || true
           
           echo "✅ Updated Helm values:"
-          echo "   repository: ${IMAGE_NAME}"
+          echo "   repository: ${FULL_REPOSITORY}"
           echo "   tag: ${IMAGE_TAG}"
-          echo "   pullPolicy: Never"
+          echo "   pullPolicy: Always"
 
       - name: Create PR with Helm chart update (local image)
         uses: peter-evans/create-pull-request@v6
@@ -435,9 +453,12 @@ jobs:
           branch: "ci/${{ env.SERVICE_NAME }}-local-${{ steps.get_tag.outputs.short_sha }}"
           title: "ci(${{ env.SERVICE_NAME }}): update to local image ${{ steps.get_tag.outputs.local_tag }}"
           body: |
-            Automated Helm chart update for ${{ env.SERVICE_NAME }} to local image ${{ steps.get_tag.outputs.local_tag }}.
+            Automated Helm chart update for ${{ env.SERVICE_NAME }} to local registry image ${{ steps.get_tag.outputs.local_tag }}.
             
-            This PR references a **local image** built on the QA self-hosted runner. The image is available locally and can be tested in QA.
+            This PR references an image built and pushed to the **local QA registry** (`qa.keepsake.local:30500`). The image is available in the registry and can be tested in QA.
+            
+            **Image Location:** `${{ steps.get_tag.outputs.local_tag }}`
+            **Registry:** `qa.keepsake.local:30500`
             
             **To promote to GHCR:** Use the promotion workflow to push this image to GitHub Container Registry.
           labels: automated
