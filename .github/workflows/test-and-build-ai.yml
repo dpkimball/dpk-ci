@@ -273,9 +273,10 @@ jobs:
         id: local_meta
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
-          # Use host.docker.internal to reach host from buildx container
-          # This works if Docker is configured to support host.docker.internal
-          LOCAL_REGISTRY="host.docker.internal:30500"
+          # Use host IP with insecure registry (host.docker.internal doesn't work on Linux)
+          # Note: Docker daemon must be pre-configured with insecure-registries: ["192.168.86.47:30500"]
+          # This is a one-time setup on the QA runner, not done in workflow
+          LOCAL_REGISTRY="192.168.86.47:30500"
           if [ "${{ steps.check.outputs.is_pr }}" = "true" ]; then
             # PR: push to local registry with PR tag
             LOCAL_TAG="${LOCAL_REGISTRY}/${{ inputs.image_name }}:pr-${{ steps.check.outputs.pr_number }}-${SHORT_SHA}"
