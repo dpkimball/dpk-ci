@@ -273,7 +273,8 @@ jobs:
         id: local_meta
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
-          LOCAL_REGISTRY="qa.keepsake.local:30500"
+          # Use IP address instead of hostname (runner can't resolve qa.keepsake.local)
+          LOCAL_REGISTRY="192.168.86.47:30500"
           if [ "${{ steps.check.outputs.is_pr }}" = "true" ]; then
             # PR: push to local registry with PR tag
             LOCAL_TAG="${LOCAL_REGISTRY}/${{ inputs.image_name }}:pr-${{ steps.check.outputs.pr_number }}-${SHORT_SHA}"
@@ -408,15 +409,18 @@ jobs:
           set -euo pipefail
           test -f "$VALUES"
 
-          # Extract registry URL, image name, and tag from local tag (e.g., "qa.keepsake.local:30500/text-decipher:pr-123-abc1234")
-          # Format: <registry>/<image>:<tag>
+          # Extract image name and tag from local tag (e.g., "192.168.86.47:30500/text-decipher:pr-123-abc1234")
+          # Format: <registry-ip>:<port>/<image>:<tag>
+          # For Helm values, use internal cluster URL, not the IP address
           if echo "$LOCAL_TAG" | grep -q "/"; then
-            # Has registry prefix
-            REGISTRY_AND_IMAGE=$(echo "$LOCAL_TAG" | cut -d':' -f1)
-            IMAGE_TAG=$(echo "$LOCAL_TAG" | cut -d':' -f2-)
-            IMAGE_NAME=$(echo "$REGISTRY_AND_IMAGE" | cut -d'/' -f2-)
-            REGISTRY_URL=$(echo "$REGISTRY_AND_IMAGE" | cut -d'/' -f1)
-            FULL_REPOSITORY="${REGISTRY_AND_IMAGE}"
+            # Has registry prefix - extract image name and tag
+            # Format: <registry>:<port>/<image>:<tag>
+            IMAGE_AND_TAG=$(echo "$LOCAL_TAG" | cut -d'/' -f2-)
+            IMAGE_NAME=$(echo "$IMAGE_AND_TAG" | cut -d':' -f1)
+            IMAGE_TAG=$(echo "$IMAGE_AND_TAG" | cut -d':' -f2-)
+            # Use internal cluster URL for pods (not the IP address used by runner)
+            INTERNAL_REGISTRY="docker-registry-service.qa.svc.cluster.local:5000"
+            FULL_REPOSITORY="${INTERNAL_REGISTRY}/${IMAGE_NAME}"
           else
             # No registry prefix (fallback)
             IMAGE_NAME=$(echo "$LOCAL_TAG" | cut -d':' -f1)
@@ -424,7 +428,7 @@ jobs:
             FULL_REPOSITORY="${IMAGE_NAME}"
           fi
           
-          # Update image repository (with registry prefix) and tag
+          # Update image repository (with internal cluster URL) and tag
           if yq e '.image.repository' "$VALUES" >/dev/null 2>&1; then
             yq -i ".image.repository = \"${FULL_REPOSITORY}\"" "$VALUES"
             yq -i ".image.tag = \"${IMAGE_TAG}\"" "$VALUES"
@@ -440,9 +444,10 @@ jobs:
           yq -i '.image.pullPolicy = "Always"' "$VALUES" || true
           
           echo "✅ Updated Helm values:"
-          echo "   repository: ${FULL_REPOSITORY}"
+          echo "   repository: ${FULL_REPOSITORY} (internal cluster URL)"
           echo "   tag: ${IMAGE_TAG}"
           echo "   pullPolicy: Always"
+          echo "   Note: Runner pushed to 192.168.86.47:30500, but pods use internal URL"
 
       - name: Create PR with Helm chart update (local image)
         uses: peter-evans/create-pull-request@v6
