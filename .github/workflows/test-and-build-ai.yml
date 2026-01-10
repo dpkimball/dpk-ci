@@ -273,9 +273,9 @@ jobs:
         id: local_meta
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
-          # Use IP address (no http:// prefix - Docker tags don't include protocol)
-          # Docker will use HTTP for plain IP:port registries automatically
-          LOCAL_REGISTRY="192.168.86.47:30500"
+          # Use hostname instead of IP (Docker treats hostnames more leniently for HTTP)
+          # qa.keepsake.local should be in /etc/hosts on runner pointing to 192.168.86.47
+          LOCAL_REGISTRY="qa.keepsake.local:30500"
           if [ "${{ steps.check.outputs.is_pr }}" = "true" ]; then
             # PR: push to local registry with PR tag
             LOCAL_TAG="${LOCAL_REGISTRY}/${{ inputs.image_name }}:pr-${{ steps.check.outputs.pr_number }}-${SHORT_SHA}"
