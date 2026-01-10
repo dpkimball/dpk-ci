@@ -129,7 +129,10 @@ jobs:
           
           # Install yq
           curl -sSL https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 -o yq
-          chmod +x yq && sudo mv yq /usr/local/bin/yq
+          chmod +x yq
+          mkdir -p ~/.local/bin
+          mv yq ~/.local/bin/yq
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
           
           # Update Helm values
           VALUES="$HELM_VALUES_PATH"
