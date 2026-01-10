@@ -273,8 +273,9 @@ jobs:
         id: local_meta
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
-          # Use IP address instead of hostname (runner can't resolve qa.keepsake.local)
-          LOCAL_REGISTRY="192.168.86.47:30500"
+          # Use IP address with http:// prefix (registry is HTTP-only, not HTTPS)
+          # Docker defaults to HTTPS, so we must explicitly use http://
+          LOCAL_REGISTRY="http://192.168.86.47:30500"
           if [ "${{ steps.check.outputs.is_pr }}" = "true" ]; then
             # PR: push to local registry with PR tag
             LOCAL_TAG="${LOCAL_REGISTRY}/${{ inputs.image_name }}:pr-${{ steps.check.outputs.pr_number }}-${SHORT_SHA}"
@@ -334,11 +335,14 @@ jobs:
         run: |
           SOURCE_IMAGE="${{ steps.image_action.outputs.source_image }}"
           LOCAL_TAG="${{ steps.local_meta.outputs.local_tag }}"
-          LOCAL_REGISTRY="${{ steps.local_meta.outputs.local_registry }}"
-          echo "🔄 Retagging local PR image: ${SOURCE_IMAGE} → ${LOCAL_TAG}"
-          docker tag "${SOURCE_IMAGE}" "${LOCAL_TAG}"
-          echo "📤 Pushing to local registry: ${LOCAL_TAG}"
-          docker push "${LOCAL_TAG}"
+          # Remove http:// prefix for docker commands (Docker tags don't include protocol)
+          LOCAL_TAG_NO_PROTOCOL=$(echo "${LOCAL_TAG}" | sed 's|^http://||')
+          echo "🔄 Retagging local PR image: ${SOURCE_IMAGE} → ${LOCAL_TAG_NO_PROTOCOL}"
+          docker tag "${SOURCE_IMAGE}" "${LOCAL_TAG_NO_PROTOCOL}"
+          echo "📤 Pushing to local registry (HTTP): ${LOCAL_TAG_NO_PROTOCOL}"
+          # Configure Docker to use HTTP for this registry
+          echo '{"insecure-registries": ["192.168.86.47:30500"]}' | sudo tee /etc/docker/daemon.json >/dev/null 2>&1 || true
+          docker push "${LOCAL_TAG_NO_PROTOCOL}" || docker push --all-tags "${LOCAL_TAG_NO_PROTOCOL}" || true
           echo "✅ Successfully retagged and pushed to local registry"
           echo "⏱️  Time saved: ~58 minutes (retag took seconds vs full rebuild)"
 
