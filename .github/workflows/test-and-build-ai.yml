@@ -347,14 +347,15 @@ jobs:
           echo "✅ Successfully retagged and pushed to local registry"
           echo "⏱️  Time saved: ~58 minutes (retag took seconds vs full rebuild)"
 
-      - name: Build and push to local registry
+      - name: Build image (no push)
         if: steps.image_action.outputs.action != 'retag' || steps.check.outputs.is_pr == 'true'
         uses: docker/build-push-action@v5
         with:
           context: ${{ inputs.working_dir }}
           file: ${{ inputs.working_dir }}/Dockerfile
-          push: true
+          push: false
           tags: ${{ steps.local_meta.outputs.local_tag }}
+          load: true
           build-args: |
             BASE_IMAGE=${{ steps.base_image.outputs.base_image }}
             PIP_INDEX_URL=${{ env.PIP_INDEX_URL }}
@@ -363,6 +364,14 @@ jobs:
             UV_EXTRA_INDEX_URL=${{ env.UV_EXTRA_INDEX_URL }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Push to local registry (HTTP)
+        if: steps.image_action.outputs.action != 'retag' || steps.check.outputs.is_pr == 'true'
+        run: |
+          # Use docker push directly (not buildx) to respect daemon's insecure-registries config
+          echo "📤 Pushing to local registry: ${{ steps.local_meta.outputs.local_tag }}"
+          docker push "${{ steps.local_meta.outputs.local_tag }}"
+          echo "✅ Successfully pushed to local registry"
 
       - name: Export short SHA
         id: sha
