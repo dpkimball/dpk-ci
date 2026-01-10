@@ -392,12 +392,29 @@ jobs:
 
       - name: Setup GitHub CLI
         run: |
-          type -p curl >/dev/null || (apt update && apt install curl -y)
-          curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
-          && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
-          && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
-          && apt update \
-          && apt install gh -y
+          # Check if gh is already installed
+          if command -v gh >/dev/null 2>&1; then
+            echo "✅ GitHub CLI already installed: $(gh --version | head -1)"
+            exit 0
+          fi
+          
+          # Install GitHub CLI using the official install script (no sudo required)
+          type -p curl >/dev/null || (echo "❌ curl not found" && exit 1)
+          curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | gpg --dearmor -o ~/.local/share/keyrings/githubcli-archive-keyring.gpg
+          chmod go+r ~/.local/share/keyrings/githubcli-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=$HOME/.local/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | tee ~/.local/share/apt/github-cli.list > /dev/null
+          
+          # Use apt with --option to use custom keyring and sources
+          apt-get update -o Dir::Etc::sourcelist="$HOME/.local/share/apt/github-cli.list" -o Dir::Etc::sourceparts="-" -o APT::Get::List-Cleanup="0" || true
+          
+          # Download and install gh to user directory
+          mkdir -p ~/.local/bin
+          GH_VERSION=$(curl -s https://api.github.com/repos/cli/cli/releases/latest | grep '"tag_name"' | sed -E 's/.*"([^"]+)".*/\1/' | sed 's/v//')
+          curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz" | tar -xz -C /tmp
+          mv /tmp/gh_${GH_VERSION}_linux_amd64/bin/gh ~/.local/bin/gh
+          chmod +x ~/.local/bin/gh
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+          echo "✅ GitHub CLI installed: $(~/.local/bin/gh --version | head -1)"
 
       - name: Update Helm values with local image
         working-directory: infra
