@@ -425,15 +425,23 @@ jobs:
 
           # Extract image name and tag from local tag (e.g., "192.168.86.47:30500/text-decipher:pr-123-abc1234")
           # Format: <registry-ip>:<port>/<image>:<tag>
-          # For Helm values, use internal cluster URL, not the IP address
+          # For Helm values, determine registry URL based on service type
           if echo "$LOCAL_TAG" | grep -q "/"; then
             # Has registry prefix - extract image name and tag
             # Format: <registry>:<port>/<image>:<tag>
             IMAGE_AND_TAG=$(echo "$LOCAL_TAG" | cut -d'/' -f2-)
             IMAGE_NAME=$(echo "$IMAGE_AND_TAG" | cut -d':' -f1)
             IMAGE_TAG=$(echo "$IMAGE_AND_TAG" | cut -d':' -f2-)
-            # Use internal cluster URL for pods (not the IP address used by runner)
-            INTERNAL_REGISTRY="docker-registry-service.qa.svc.cluster.local:5000"
+            # Determine registry URL: decipher services need localhost:30500 (kubelet can't resolve cluster DNS)
+            # Other services can use cluster DNS
+            if echo "$VALUES" | grep -qE "(text-decipher|image-decipher|video-decipher|audio-decipher)" || \
+               echo "$IMAGE_NAME" | grep -qE "(text-decipher|image-decipher|video-decipher|audio-decipher)"; then
+              # Decipher services: use localhost:30500 (NodePort) - kubelet can access without DNS
+              INTERNAL_REGISTRY="localhost:30500"
+            else
+              # Other services: use cluster DNS (pods can resolve this)
+              INTERNAL_REGISTRY="docker-registry-service.qa.svc.cluster.local:5000"
+            fi
             FULL_REPOSITORY="${INTERNAL_REGISTRY}/${IMAGE_NAME}"
           else
             # No registry prefix (fallback)
