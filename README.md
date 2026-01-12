@@ -160,7 +160,28 @@ Base images are automatically rebuilt when:
 2. Weekly schedule (security updates)
 3. Manual trigger via GitHub Actions
 
-To manually rebuild:
+### Building Locally for Development
+
+For local development, you can build base images and push them to your local Docker registry:
+
+```bash
+# Build and push FastAPI base image to local registry
+make build-base-fastapi push-base-fastapi
+
+# Build and push all base images
+make build-base-all push-base-all
+```
+
+**Local Registry**: Images are tagged for `localhost:30500` (default local registry NodePort)
+
+**Note**: Frontend base image requires `package.json` from the keepsake repo. Copy it first:
+```bash
+cp ../keepsake/frontend/package.json base-images/frontend/
+```
+
+### Building via GitHub Actions
+
+To manually rebuild via GitHub Actions:
 1. Go to Actions → "Build and Push Base Images"
 2. Click "Run workflow"
 3. Select branch and run
