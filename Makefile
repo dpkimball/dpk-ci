@@ -1,9 +1,92 @@
-.PHONY: help clean-workflows list-workflows
+.PHONY: help build-base-fastapi build-base-dagster build-base-frontend build-base-all push-base-fastapi push-base-dagster push-base-frontend push-base-all
+
+# Local registry configuration
+LOCAL_REGISTRY ?= localhost:30500
+FASTAPI_BASE_IMAGE = keepsake-fastapi
+DAGSTER_BASE_IMAGE = keepsake-dagster
+FRONTEND_BASE_IMAGE = keepsake-frontend-base
 
 help:
+	@echo "Keepsake Base Images Makefile"
+	@echo ""
 	@echo "Available targets:"
-	@echo "  list-workflows     - List recent workflow runs"
-	@echo "  clean-workflows    - Clean up old failed workflow runs"
+	@echo "  build-base-fastapi    - Build FastAPI base image locally"
+	@echo "  build-base-dagster    - Build Dagster base image locally"
+	@echo "  build-base-frontend   - Build frontend base image locally"
+	@echo "  build-base-all       - Build all base images"
+	@echo "  push-base-fastapi    - Push FastAPI base image to local registry"
+	@echo "  push-base-dagster    - Push Dagster base image to local registry"
+	@echo "  push-base-frontend   - Push frontend base image to local registry"
+	@echo "  push-base-all        - Push all base images to local registry"
+	@echo ""
+	@echo "Local registry: $(LOCAL_REGISTRY)"
+	@echo ""
+	@echo "Example:"
+	@echo "  make build-base-fastapi push-base-fastapi"
+
+# Build FastAPI base image
+build-base-fastapi:
+	@echo "🐳 Building FastAPI base image..."
+	@cd base-images/fastapi && \
+		docker build -f Dockerfile.base \
+		-t $(FASTAPI_BASE_IMAGE):latest \
+		-t $(LOCAL_REGISTRY)/$(FASTAPI_BASE_IMAGE):latest \
+		.
+	@echo "✅ FastAPI base image built: $(FASTAPI_BASE_IMAGE):latest"
+
+# Build Dagster base image
+build-base-dagster:
+	@echo "🐳 Building Dagster base image..."
+	@cd base-images/dagster && \
+		docker build -f Dockerfile.base \
+		-t $(DAGSTER_BASE_IMAGE):latest \
+		-t $(LOCAL_REGISTRY)/$(DAGSTER_BASE_IMAGE):latest \
+		.
+	@echo "✅ Dagster base image built: $(DAGSTER_BASE_IMAGE):latest"
+
+# Build frontend base image
+build-base-frontend:
+	@echo "🐳 Building frontend base image..."
+	@echo "⚠️  Note: Frontend base image requires package.json from keepsake repo"
+	@if [ ! -f base-images/frontend/package.json ]; then \
+		echo "❌ package.json not found. Copy from keepsake/frontend/package.json first"; \
+		exit 1; \
+	fi
+	@cd base-images/frontend && \
+		docker build -f Dockerfile.base \
+		-t $(FRONTEND_BASE_IMAGE):latest \
+		-t $(LOCAL_REGISTRY)/$(FRONTEND_BASE_IMAGE):latest \
+		.
+	@echo "✅ Frontend base image built: $(FRONTEND_BASE_IMAGE):latest"
+
+# Build all base images
+build-base-all: build-base-fastapi build-base-dagster build-base-frontend
+	@echo "✅ All base images built!"
+
+# Push FastAPI base image to local registry
+push-base-fastapi:
+	@echo "📤 Pushing FastAPI base image to local registry..."
+	@docker push $(LOCAL_REGISTRY)/$(FASTAPI_BASE_IMAGE):latest || \
+		(echo "❌ Failed to push. Is registry running at $(LOCAL_REGISTRY)?"; exit 1)
+	@echo "✅ FastAPI base image pushed to $(LOCAL_REGISTRY)/$(FASTAPI_BASE_IMAGE):latest"
+
+# Push Dagster base image to local registry
+push-base-dagster:
+	@echo "📤 Pushing Dagster base image to local registry..."
+	@docker push $(LOCAL_REGISTRY)/$(DAGSTER_BASE_IMAGE):latest || \
+		(echo "❌ Failed to push. Is registry running at $(LOCAL_REGISTRY)?"; exit 1)
+	@echo "✅ Dagster base image pushed to $(LOCAL_REGISTRY)/$(DAGSTER_BASE_IMAGE):latest"
+
+# Push frontend base image to local registry
+push-base-frontend:
+	@echo "📤 Pushing frontend base image to local registry..."
+	@docker push $(LOCAL_REGISTRY)/$(FRONTEND_BASE_IMAGE):latest || \
+		(echo "❌ Failed to push. Is registry running at $(LOCAL_REGISTRY)?"; exit 1)
+	@echo "✅ Frontend base image pushed to $(LOCAL_REGISTRY)/$(FRONTEND_BASE_IMAGE):latest"
+
+# Push all base images to local registry
+push-base-all: push-base-fastapi push-base-dagster push-base-frontend
+	@echo "✅ All base images pushed to local registry!"
 
 # =============================================================================
 # GITHUB ACTIONS WORKFLOW MANAGEMENT
