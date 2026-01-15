@@ -68,17 +68,25 @@ runs:
         fi
         
         # Test with HEAD request first (faster), fall back to GET if HEAD not supported
-        if curl -fsSI --connect-timeout 3 --max-time 5 "${PRIVATE_URL}" >/dev/null 2>&1; then
+        # Use longer timeout for self-hosted runners that may need more time
+        if curl -fsSI --connect-timeout 10 --max-time 15 "${PRIVATE_URL}" >/dev/null 2>&1; then
           echo "✅ Private PyPI is reachable"
-        elif curl -fsS --connect-timeout 3 --max-time 5 "${PRIVATE_URL}" >/dev/null 2>&1; then
+        elif curl -fsS --connect-timeout 10 --max-time 15 "${PRIVATE_URL}" >/dev/null 2>&1; then
           echo "✅ Private PyPI is reachable (HEAD not supported, GET succeeded)"
         else
           echo "❌ Error: Private PyPI at ${SAFE_URL} is unreachable"
           echo "   This is a critical failure - vital packages cannot be retrieved"
+          echo ""
+          echo "   Diagnostic information:"
+          echo "   - PyPI URL: ${SAFE_URL}"
+          echo "   - Runner: ${RUNNER_NAME:-unknown}"
+          echo "   - Runner OS: ${RUNNER_OS:-unknown}"
+          echo ""
           echo "   Please verify:"
           echo "   - The QA PyPI server is running"
-          echo "   - Network connectivity between GitHub Actions and the PyPI server"
-          echo "   - Repository secrets are correctly configured (PYPI_URL, PYPI_USERNAME, PYPI_PASSWORD)"
+          echo "   - Network connectivity between GitHub Actions runner and the PyPI server"
+          echo "   - Repository secrets are correctly configured (PRIVATE_PYPI_URL, PRIVATE_PYPI_USERNAME, PRIVATE_PYPI_PASSWORD)"
+          echo "   - For self-hosted runners: PyPI server should be accessible from the runner's network"
           exit 1
         fi
         
