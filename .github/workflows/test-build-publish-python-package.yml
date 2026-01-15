@@ -245,7 +245,6 @@ jobs:
       - name: Run tests
         env:
           PRIVATE_LLM_URL: ${{ secrets.PRIVATE_LLM_URL }}
-          MISTRAL_URL: ${{ secrets.PRIVATE_LLM_URL }}
         run: |
           if [ -z "${{ inputs.test_paths }}" ]; then
             echo "⚠️  test_paths is empty, skipping tests"
