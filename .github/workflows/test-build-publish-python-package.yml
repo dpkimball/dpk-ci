@@ -203,7 +203,7 @@ jobs:
     runs-on: ${{ inputs.test_runner }}
     strategy:
       matrix:
-        python-version: ${{ inputs.python_versions_to_build != '' && fromJson(inputs.python_versions_to_build) || fromJson(format('["{0}"]', inputs.python_version)) }}
+        python-version: ${{ inputs.python_versions != '' && fromJson(inputs.python_versions) || fromJson(format('["{0}"]', inputs.python_version)) }}
     defaults:
       run:
         working-directory: ${{ inputs.working_directory }}
@@ -355,13 +355,10 @@ jobs:
           # No need to commit here since build jobs checkout fresh code
 
   build:
-    name: Build (Python ${{ matrix.python-version }})
+    name: Build
     runs-on: ${{ inputs.build_runner }}
     needs: [prepare-version]
     if: always() && needs.prepare-version.result == 'success'
-    strategy:
-      matrix:
-        python-version: ${{ inputs.python_versions_to_build != '' && fromJson(inputs.python_versions_to_build) || fromJson(format('["{0}"]', inputs.python_version)) }}
     defaults:
       run:
         working-directory: ${{ inputs.working_directory }}
@@ -416,7 +413,7 @@ jobs:
       - name: Upload wheel artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.wheel_artifact_name }}-${{ matrix.python-version }}
+          name: ${{ inputs.wheel_artifact_name }}
           path: dist/*.whl
           retention-days: 30
           if-no-files-found: error
