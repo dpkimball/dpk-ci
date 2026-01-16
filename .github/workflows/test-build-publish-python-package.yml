@@ -253,10 +253,11 @@ jobs:
       - name: Install setuptools for Python 3.12+ (provides distutils)
         if: matrix.python-version >= '3.12'
         run: |
-          # Create venv first so we can install setuptools into it
+          # Create venv first so we can install build dependencies into it
           uv venv --python ${{ matrix.python-version }}
-          # Install setuptools into the venv (needed for pendulum build)
-          uv pip install setuptools>=65.0.0
+          # Install setuptools (provides distutils) and poetry-core (pendulum's build backend)
+          # These are needed when using --no-build-isolation
+          uv pip install setuptools>=65.0.0 poetry-core
 
       - name: Install dependencies
         run: |
