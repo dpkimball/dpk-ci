@@ -176,7 +176,8 @@ jobs:
         run: |
           if [ -n "${{ inputs.python_versions_to_build }}" ]; then
             PYTHON_VERSIONS='${{ inputs.python_versions_to_build }}'
-            FIRST_VERSION=$(echo "$PYTHON_VERSIONS" | jq -r '.[0]')
+            # Extract first version from JSON array: ["3.10", "3.12"] -> 3.10
+            FIRST_VERSION=$(echo "$PYTHON_VERSIONS" | sed -E 's/^\["([^"]+)".*/\1/')
             echo "version=$FIRST_VERSION" >> $GITHUB_OUTPUT
           else
             echo "version=${{ inputs.python_version }}" >> $GITHUB_OUTPUT
@@ -466,7 +467,8 @@ jobs:
         run: |
           if [ -n "${{ inputs.python_versions_to_build }}" ]; then
             PYTHON_VERSIONS='${{ inputs.python_versions_to_build }}'
-            FIRST_VERSION=$(echo "$PYTHON_VERSIONS" | jq -r '.[0]')
+            # Extract first version from JSON array: ["3.10", "3.12"] -> 3.10
+            FIRST_VERSION=$(echo "$PYTHON_VERSIONS" | sed -E 's/^\["([^"]+)".*/\1/')
             echo "version=$FIRST_VERSION" >> $GITHUB_OUTPUT
           else
             echo "version=${{ inputs.python_version }}" >> $GITHUB_OUTPUT
