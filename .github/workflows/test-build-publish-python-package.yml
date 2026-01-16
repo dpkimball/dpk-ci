@@ -253,11 +253,22 @@ jobs:
       - name: Install setuptools for Python 3.12+ (provides distutils)
         if: matrix.python-version >= '3.12'
         run: |
-          uv pip install --system --python ${{ matrix.python-version }} setuptools>=65.0.0
+          # Create venv first so we can install setuptools into it
+          uv venv --python ${{ matrix.python-version }}
+          # Install setuptools into the venv (needed for pendulum build)
+          uv pip install setuptools>=65.0.0
 
       - name: Install dependencies
         run: |
-          uv sync --dev --extra test --python ${{ matrix.python-version }}
+          # For Python 3.12+, disable build isolation so setuptools from venv is available
+          # This is needed because pendulum requires distutils (provided by setuptools)
+          # and build isolation creates a fresh environment without venv packages
+          PYTHON_VERSION="${{ matrix.python-version }}"
+          if [ "$(printf '%s\n' "3.12" "$PYTHON_VERSION" | sort -V | head -n1)" = "3.12" ]; then
+            uv sync --dev --extra test --python ${{ matrix.python-version }} --no-build-isolation
+          else
+            uv sync --dev --extra test --python ${{ matrix.python-version }}
+          fi
 
       - name: Run tests
         env:
