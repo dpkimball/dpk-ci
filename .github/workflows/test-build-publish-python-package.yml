@@ -171,10 +171,21 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Determine Python version for lint
+        id: python-version
+        run: |
+          if [ -n "${{ inputs.python_versions_to_build }}" ]; then
+            PYTHON_VERSIONS='${{ inputs.python_versions_to_build }}'
+            FIRST_VERSION=$(echo "$PYTHON_VERSIONS" | jq -r '.[0]')
+            echo "version=$FIRST_VERSION" >> $GITHUB_OUTPUT
+          else
+            echo "version=${{ inputs.python_version }}" >> $GITHUB_OUTPUT
+          fi
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ inputs.python_version }}
+          python-version: ${{ steps.python-version.outputs.version }}
 
       - name: Install uv
         uses: astral-sh/setup-uv@v4
@@ -450,10 +461,21 @@ jobs:
           name: ${{ inputs.sdist_artifact_name }}
           path: dist
 
-      - name: Set up Python ${{ inputs.python_version }}
+      - name: Determine Python version for publish
+        id: python-version
+        run: |
+          if [ -n "${{ inputs.python_versions_to_build }}" ]; then
+            PYTHON_VERSIONS='${{ inputs.python_versions_to_build }}'
+            FIRST_VERSION=$(echo "$PYTHON_VERSIONS" | jq -r '.[0]')
+            echo "version=$FIRST_VERSION" >> $GITHUB_OUTPUT
+          else
+            echo "version=${{ inputs.python_version }}" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Set up Python ${{ steps.python-version.outputs.version }}
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ inputs.python_version }}
+          python-version: ${{ steps.python-version.outputs.version }}
 
       - name: Install uv
         uses: astral-sh/setup-uv@v4
