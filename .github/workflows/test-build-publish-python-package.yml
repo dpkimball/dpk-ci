@@ -299,11 +299,71 @@ jobs:
           name: codecov-${{ inputs.package_name }}
           fail_ci_if_error: false
 
-  build:
-    name: Build
+  prepare-version:
+    name: Prepare Version
     runs-on: ${{ inputs.build_runner }}
     needs: [lint, test]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && always() && (needs.lint.result == 'success' || needs.lint.result == 'skipped') && (!inputs.run_test || needs.test.result == 'success' || needs.test.result == 'skipped')
+    defaults:
+      run:
+        working-directory: ${{ inputs.working_directory }}
+    outputs:
+      version: ${{ steps.get-version.outputs.version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure PyPI for version query
+        uses: dpkimball/keepsake-images/.github/actions/configure-pypi-for-uv@master
+        with:
+          pypi_url: ${{ inputs.pypi_url != '' && inputs.pypi_url || secrets.PRIVATE_PYPI_URL }}
+          pypi_username: ${{ inputs.pypi_username != '' && inputs.pypi_username || secrets.PRIVATE_PYPI_USERNAME }}
+          pypi_password: ${{ inputs.pypi_password != '' && inputs.pypi_password || secrets.PRIVATE_PYPI_PASSWORD }}
+
+      - name: Get and increment version
+        id: get-version
+        env:
+          UV_INDEX_URL: ${{ env.UV_INDEX_URL }}
+          UV_EXTRA_INDEX_URL: ${{ env.UV_EXTRA_INDEX_URL }}
+        run: |
+          # Get latest version from PyPI
+          LATEST_VERSION=$($KEEPSAKE_SCRIPTS_ROOT/get_latest_pypi_version.sh ${{ inputs.package_name }} || echo "0.0.0")
+          if [ -z "$LATEST_VERSION" ]; then
+            LATEST_VERSION="0.0.0"
+          fi
+          
+          # Increment patch version
+          MAJOR=$(echo "$LATEST_VERSION" | cut -d. -f1)
+          MINOR=$(echo "$LATEST_VERSION" | cut -d. -f2)
+          PATCH=$(echo "$LATEST_VERSION" | cut -d. -f3)
+          PATCH=$((PATCH + 1))
+          NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+          
+          echo "Latest version: $LATEST_VERSION"
+          echo "New version: $NEW_VERSION"
+          echo "version=$NEW_VERSION" >> $GITHUB_OUTPUT
+          
+          # Update pyproject.toml with new version
+          PYPROJECT="${{ inputs.working_directory }}/pyproject.toml"
+          if [[ "$OSTYPE" == "darwin"* ]]; then
+            sed -i '' -E "s/^[[:space:]]*version[[:space:]]*=[[:space:]]*\"[^\"]+\"/version = \"$NEW_VERSION\"/" "$PYPROJECT"
+          else
+            sed -i -E "s/^[[:space:]]*version[[:space:]]*=[[:space:]]*\"[^\"]+\"/version = \"$NEW_VERSION\"/" "$PYPROJECT"
+          fi
+          
+          # Commit the version change (if we're in a git repo and it's not already committed)
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet "$PYPROJECT"; then
+            git add "$PYPROJECT"
+            git commit -m "🔢 Bump version to $NEW_VERSION" || true
+          fi
+
+  build:
+    name: Build
+    runs-on: ${{ inputs.build_runner }}
+    needs: [prepare-version]
+    if: always() && needs.prepare-version.result == 'success'
     strategy:
       matrix:
         python-version: ${{ inputs.python_versions_to_build != '' && fromJson(inputs.python_versions_to_build) || fromJson(format('["{0}"]', inputs.python_version)) }}
