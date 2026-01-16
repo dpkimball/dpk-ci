@@ -351,13 +351,8 @@ jobs:
             sed -i -E "s/^[[:space:]]*version[[:space:]]*=[[:space:]]*\"[^\"]+\"/version = \"$NEW_VERSION\"/" "$PYPROJECT"
           fi
           
-          # Commit the version change (if we're in a git repo and it's not already committed)
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet "$PYPROJECT"; then
-            git add "$PYPROJECT"
-            git commit -m "🔢 Bump version to $NEW_VERSION" || true
-          fi
+          # Note: Version will be set in each build job using the output
+          # No need to commit here since build jobs checkout fresh code
 
   build:
     name: Build
@@ -374,6 +369,17 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Set version in pyproject.toml
+        run: |
+          VERSION="${{ needs.prepare-version.outputs.version }}"
+          PYPROJECT="${{ inputs.working_directory }}/pyproject.toml"
+          if [[ "$OSTYPE" == "darwin"* ]]; then
+            sed -i '' -E "s/^[[:space:]]*version[[:space:]]*=[[:space:]]*\"[^\"]+\"/version = \"$VERSION\"/" "$PYPROJECT"
+          else
+            sed -i -E "s/^[[:space:]]*version[[:space:]]*=[[:space:]]*\"[^\"]+\"/version = \"$VERSION\"/" "$PYPROJECT"
+          fi
+          echo "✅ Updated pyproject.toml to version: $VERSION"
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
