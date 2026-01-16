@@ -197,13 +197,13 @@ jobs:
           uv run ${{ inputs.lint_command }}
 
   test:
-    name: Test
+    name: Test (Python ${{ matrix.python-version }})
     needs: [lint]
     if: inputs.run_test && always() && (needs.lint.result == 'success' || needs.lint.result == 'skipped')
     runs-on: ${{ inputs.test_runner }}
     strategy:
       matrix:
-        python-version: ${{ fromJson(inputs.python_versions) }}
+        python-version: ${{ inputs.python_versions_to_build != '' && fromJson(inputs.python_versions_to_build) || fromJson(format('["{0}"]', inputs.python_version)) }}
     defaults:
       run:
         working-directory: ${{ inputs.working_directory }}
