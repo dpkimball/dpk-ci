@@ -257,10 +257,12 @@ jobs:
           # This is needed because --no-build-isolation requires these to be available
           # when building the project itself (keepsake-text-ai) and transitive deps (pendulum)
           uv venv --python ${{ matrix.python-version }}
-          # Install setuptools (needed for project build backend and provides distutils for pendulum)
-          # Install poetry-core (needed for pendulum's build backend)
+          # Install common build backends needed for transitive dependencies
+          # - setuptools: needed for project build backend and provides distutils for pendulum
+          # - poetry-core: needed for pendulum's build backend
+          # - maturin: needed for pydantic-core's build backend
           # These must be installed before uv sync runs with --no-build-isolation
-          uv pip install setuptools>=65.0.0 poetry-core
+          uv pip install setuptools>=65.0.0 poetry-core maturin
 
       - name: Install dependencies
         run: |
