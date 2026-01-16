@@ -40,6 +40,11 @@ on:
         required: false
         type: string
         default: '["3.10", "3.11", "3.12"]'
+      python_versions_to_build:
+        description: 'Python versions to build wheels for (JSON array, default: uses python_version as single item)'
+        required: false
+        type: string
+        default: ''
       
       # Test configuration
       test_args:
@@ -299,6 +304,9 @@ jobs:
     runs-on: ${{ inputs.build_runner }}
     needs: [lint, test]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && always() && (needs.lint.result == 'success' || needs.lint.result == 'skipped') && (!inputs.run_test || needs.test.result == 'success' || needs.test.result == 'skipped')
+    strategy:
+      matrix:
+        python-version: ${{ inputs.python_versions_to_build != '' && fromJson(inputs.python_versions_to_build) || fromJson(format('["{0}"]', inputs.python_version)) }}
     defaults:
       run:
         working-directory: ${{ inputs.working_directory }}
@@ -307,10 +315,10 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up Python ${{ inputs.python_version }}
+      - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ inputs.python_version }}
+          python-version: ${{ matrix.python-version }}
 
       - name: Install uv
         uses: astral-sh/setup-uv@v4
@@ -342,7 +350,7 @@ jobs:
       - name: Upload wheel artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.wheel_artifact_name }}
+          name: ${{ inputs.wheel_artifact_name }}-${{ matrix.python-version }}
           path: dist/*.whl
           retention-days: 30
           if-no-files-found: error
@@ -362,11 +370,12 @@ jobs:
     runs-on: ${{ inputs.publish_runner }}
     if: inputs.run_publish && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && always() && needs.build.result == 'success'
     steps:
-      - name: Download wheel artifact
+      - name: Download all wheel artifacts
         uses: actions/download-artifact@v4
         with:
-          name: ${{ inputs.wheel_artifact_name }}
+          pattern: ${{ inputs.wheel_artifact_name }}-*
           path: dist
+          merge-multiple: true
 
       - name: Download sdist artifact
         if: inputs.build_wheel_only == false
