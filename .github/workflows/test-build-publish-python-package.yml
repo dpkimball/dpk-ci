@@ -250,19 +250,12 @@ jobs:
           pypi_username: ${{ inputs.pypi_username != '' && inputs.pypi_username || secrets.PRIVATE_PYPI_USERNAME }}
           pypi_password: ${{ inputs.pypi_password != '' && inputs.pypi_password || secrets.PRIVATE_PYPI_PASSWORD }}
 
-      - name: Install setuptools for Python 3.12+ (provides distutils)
-        if: matrix.python-version >= '3.12'
-        run: |
-          # Create venv first so we can install setuptools into it
-          uv venv --python ${{ matrix.python-version }}
-          # Install setuptools into the venv (needed for pendulum build)
-          uv pip install setuptools>=65.0.0
-
       - name: Install dependencies
         run: |
-          # For Python 3.12+, disable build isolation so setuptools from venv is available
+          # For Python 3.12+, disable build isolation so build dependencies from pyproject.toml are available
           # This is needed because pendulum requires distutils (provided by setuptools)
-          # and build isolation creates a fresh environment without venv packages
+          # and poetry-core (pendulum's build backend) when building from source
+          # These are declared as conditional dependencies in pyproject.toml
           PYTHON_VERSION="${{ matrix.python-version }}"
           if [ "$(printf '%s\n' "3.12" "$PYTHON_VERSION" | sort -V | head -n1)" = "3.12" ]; then
             uv sync --dev --extra test --python ${{ matrix.python-version }} --no-build-isolation
