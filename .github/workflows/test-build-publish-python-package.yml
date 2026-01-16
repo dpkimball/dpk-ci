@@ -253,7 +253,7 @@ jobs:
       - name: Install setuptools for Python 3.12+ (provides distutils)
         if: matrix.python-version >= '3.12'
         run: |
-          uv pip install setuptools>=65.0.0
+          uv pip install --system --python ${{ matrix.python-version }} setuptools>=65.0.0
 
       - name: Install dependencies
         run: |
