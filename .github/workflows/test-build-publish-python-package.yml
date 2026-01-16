@@ -252,7 +252,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          uv sync --dev --extra test
+          uv sync --dev --extra test --python ${{ matrix.python-version }}
 
       - name: Run tests
         env:
@@ -378,10 +378,10 @@ jobs:
           fi
           echo "✅ Updated pyproject.toml to version: $VERSION"
 
-      - name: Set up Python ${{ matrix.python-version }}
+      - name: Set up Python ${{ inputs.python_version }}
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: ${{ inputs.python_version }}
 
       - name: Install uv
         uses: astral-sh/setup-uv@v4
