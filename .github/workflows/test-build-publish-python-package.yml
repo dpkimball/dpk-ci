@@ -72,6 +72,13 @@ on:
         type: boolean
         default: true
       
+      # Publish configuration
+      run_publish:
+        description: 'Run publish job (default: true)'
+        required: false
+        type: boolean
+        default: true
+      
       # PyPI configuration
       pypi_url:
         description: 'Private PyPI URL'
@@ -353,7 +360,7 @@ jobs:
     name: Publish to Private PyPI
     needs: [build]
     runs-on: ${{ inputs.publish_runner }}
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && always() && needs.build.result == 'success'
+    if: inputs.run_publish && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && always() && needs.build.result == 'success'
     steps:
       - name: Download wheel artifact
         uses: actions/download-artifact@v4
