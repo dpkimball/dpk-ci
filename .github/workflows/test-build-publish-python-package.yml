@@ -250,12 +250,23 @@ jobs:
           pypi_username: ${{ inputs.pypi_username != '' && inputs.pypi_username || secrets.PRIVATE_PYPI_USERNAME }}
           pypi_password: ${{ inputs.pypi_password != '' && inputs.pypi_password || secrets.PRIVATE_PYPI_PASSWORD }}
 
+      - name: Install build dependencies for Python 3.12+
+        if: matrix.python-version >= '3.12'
+        run: |
+          # Create venv first so we can install build dependencies before uv sync
+          # This is needed because --no-build-isolation requires setuptools to be available
+          # when building the project itself (keepsake-text-ai)
+          uv venv --python ${{ matrix.python-version }}
+          # Install setuptools first (needed for project build backend)
+          # poetry-core will be installed by uv sync from pyproject.toml
+          uv pip install setuptools>=65.0.0
+
       - name: Install dependencies
         run: |
-          # For Python 3.12+, disable build isolation so build dependencies from pyproject.toml are available
+          # For Python 3.12+, disable build isolation so build dependencies are available
           # This is needed because pendulum requires distutils (provided by setuptools)
           # and poetry-core (pendulum's build backend) when building from source
-          # These are declared as conditional dependencies in pyproject.toml
+          # setuptools is installed above, poetry-core is declared in pyproject.toml
           PYTHON_VERSION="${{ matrix.python-version }}"
           if [ "$(printf '%s\n' "3.12" "$PYTHON_VERSION" | sort -V | head -n1)" = "3.12" ]; then
             uv sync --dev --extra test --python ${{ matrix.python-version }} --no-build-isolation
