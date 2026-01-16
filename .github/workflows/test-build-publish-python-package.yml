@@ -197,7 +197,7 @@ jobs:
           uv run ${{ inputs.lint_command }}
 
   test:
-    name: Test (Python ${{ matrix.python-version }})
+    name: Test
     needs: [lint]
     if: inputs.run_test && always() && (needs.lint.result == 'success' || needs.lint.result == 'skipped')
     runs-on: ${{ inputs.test_runner }}
@@ -355,7 +355,7 @@ jobs:
           # No need to commit here since build jobs checkout fresh code
 
   build:
-    name: Build (Python ${{ matrix.python-version }})
+    name: Build
     runs-on: ${{ inputs.build_runner }}
     needs: [prepare-version]
     if: always() && needs.prepare-version.result == 'success'
