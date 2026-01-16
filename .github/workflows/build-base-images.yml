@@ -27,7 +27,7 @@ env:
 
 concurrency:
   group: build-base-images
-  cancel-in-progress: false  # Don't cancel - we want to ensure base images are built
+  cancel-in-progress: true  # Cancel outdated runs when new commits are pushed
 
 jobs:
   build-fastapi-base:
