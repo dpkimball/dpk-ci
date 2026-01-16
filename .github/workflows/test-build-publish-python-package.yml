@@ -40,6 +40,11 @@ on:
         required: false
         type: string
         default: '["3.10", "3.11", "3.12"]'
+      python_versions_to_build:
+        description: 'Python versions to build wheels for (JSON array, default: uses python_version as single item)'
+        required: false
+        type: string
+        default: ''
       
       # Test configuration
       test_args:
@@ -68,6 +73,13 @@ on:
       # Test configuration
       run_test:
         description: 'Run test job (default: true)'
+        required: false
+        type: boolean
+        default: true
+      
+      # Publish configuration
+      run_publish:
+        description: 'Run publish job (default: true)'
         required: false
         type: boolean
         default: true
@@ -287,11 +299,69 @@ jobs:
           name: codecov-${{ inputs.package_name }}
           fail_ci_if_error: false
 
-  build:
-    name: Build
+  prepare-version:
+    name: Prepare Version
     runs-on: ${{ inputs.build_runner }}
     needs: [lint, test]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && always() && (needs.lint.result == 'success' || needs.lint.result == 'skipped') && (!inputs.run_test || needs.test.result == 'success' || needs.test.result == 'skipped')
+    defaults:
+      run:
+        working-directory: ${{ inputs.working_directory }}
+    outputs:
+      version: ${{ steps.get-version.outputs.version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure PyPI for version query
+        uses: dpkimball/keepsake-images/.github/actions/configure-pypi-for-uv@master
+        with:
+          pypi_url: ${{ inputs.pypi_url != '' && inputs.pypi_url || secrets.PRIVATE_PYPI_URL }}
+          pypi_username: ${{ inputs.pypi_username != '' && inputs.pypi_username || secrets.PRIVATE_PYPI_USERNAME }}
+          pypi_password: ${{ inputs.pypi_password != '' && inputs.pypi_password || secrets.PRIVATE_PYPI_PASSWORD }}
+
+      - name: Get and increment version
+        id: get-version
+        env:
+          UV_INDEX_URL: ${{ env.UV_INDEX_URL }}
+          UV_EXTRA_INDEX_URL: ${{ env.UV_EXTRA_INDEX_URL }}
+        run: |
+          # Get latest version from PyPI
+          LATEST_VERSION=$($KEEPSAKE_SCRIPTS_ROOT/get_latest_pypi_version.sh ${{ inputs.package_name }} || echo "0.0.0")
+          if [ -z "$LATEST_VERSION" ]; then
+            LATEST_VERSION="0.0.0"
+          fi
+          
+          # Increment patch version
+          MAJOR=$(echo "$LATEST_VERSION" | cut -d. -f1)
+          MINOR=$(echo "$LATEST_VERSION" | cut -d. -f2)
+          PATCH=$(echo "$LATEST_VERSION" | cut -d. -f3)
+          PATCH=$((PATCH + 1))
+          NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+          
+          echo "Latest version: $LATEST_VERSION"
+          echo "New version: $NEW_VERSION"
+          echo "version=$NEW_VERSION" >> $GITHUB_OUTPUT
+          
+          # Update pyproject.toml with new version
+          PYPROJECT="${{ inputs.working_directory }}/pyproject.toml"
+          if [[ "$OSTYPE" == "darwin"* ]]; then
+            sed -i '' -E "s/^[[:space:]]*version[[:space:]]*=[[:space:]]*\"[^\"]+\"/version = \"$NEW_VERSION\"/" "$PYPROJECT"
+          else
+            sed -i -E "s/^[[:space:]]*version[[:space:]]*=[[:space:]]*\"[^\"]+\"/version = \"$NEW_VERSION\"/" "$PYPROJECT"
+          fi
+          
+          # Note: Version will be set in each build job using the output
+          # No need to commit here since build jobs checkout fresh code
+
+  build:
+    name: Build
+    runs-on: ${{ inputs.build_runner }}
+    needs: [prepare-version]
+    if: always() && needs.prepare-version.result == 'success'
+    strategy:
+      matrix:
+        python-version: ${{ inputs.python_versions_to_build != '' && fromJson(inputs.python_versions_to_build) || fromJson(format('["{0}"]', inputs.python_version)) }}
     defaults:
       run:
         working-directory: ${{ inputs.working_directory }}
@@ -300,10 +370,21 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up Python ${{ inputs.python_version }}
+      - name: Set version in pyproject.toml
+        run: |
+          VERSION="${{ needs.prepare-version.outputs.version }}"
+          PYPROJECT="${{ inputs.working_directory }}/pyproject.toml"
+          if [[ "$OSTYPE" == "darwin"* ]]; then
+            sed -i '' -E "s/^[[:space:]]*version[[:space:]]*=[[:space:]]*\"[^\"]+\"/version = \"$VERSION\"/" "$PYPROJECT"
+          else
+            sed -i -E "s/^[[:space:]]*version[[:space:]]*=[[:space:]]*\"[^\"]+\"/version = \"$VERSION\"/" "$PYPROJECT"
+          fi
+          echo "✅ Updated pyproject.toml to version: $VERSION"
+
+      - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ inputs.python_version }}
+          python-version: ${{ matrix.python-version }}
 
       - name: Install uv
         uses: astral-sh/setup-uv@v4
@@ -335,7 +416,7 @@ jobs:
       - name: Upload wheel artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.wheel_artifact_name }}
+          name: ${{ inputs.wheel_artifact_name }}-${{ matrix.python-version }}
           path: dist/*.whl
           retention-days: 30
           if-no-files-found: error
@@ -353,13 +434,14 @@ jobs:
     name: Publish to Private PyPI
     needs: [build]
     runs-on: ${{ inputs.publish_runner }}
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && always() && needs.build.result == 'success'
+    if: inputs.run_publish && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && always() && needs.build.result == 'success'
     steps:
-      - name: Download wheel artifact
+      - name: Download all wheel artifacts
         uses: actions/download-artifact@v4
         with:
-          name: ${{ inputs.wheel_artifact_name }}
+          pattern: ${{ inputs.wheel_artifact_name }}-*
           path: dist
+          merge-multiple: true
 
       - name: Download sdist artifact
         if: inputs.build_wheel_only == false
