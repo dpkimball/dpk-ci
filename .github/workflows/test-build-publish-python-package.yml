@@ -250,6 +250,11 @@ jobs:
           pypi_username: ${{ inputs.pypi_username != '' && inputs.pypi_username || secrets.PRIVATE_PYPI_USERNAME }}
           pypi_password: ${{ inputs.pypi_password != '' && inputs.pypi_password || secrets.PRIVATE_PYPI_PASSWORD }}
 
+      - name: Install setuptools for Python 3.12+ (provides distutils)
+        if: matrix.python-version >= '3.12'
+        run: |
+          uv pip install setuptools>=65.0.0
+
       - name: Install dependencies
         run: |
           uv sync --dev --extra test --python ${{ matrix.python-version }}
