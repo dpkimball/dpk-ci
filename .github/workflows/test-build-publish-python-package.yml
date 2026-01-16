@@ -355,7 +355,7 @@ jobs:
           # No need to commit here since build jobs checkout fresh code
 
   build:
-    name: Build
+    name: Build (Python ${{ matrix.python-version }})
     runs-on: ${{ inputs.build_runner }}
     needs: [prepare-version]
     if: always() && needs.prepare-version.result == 'success'
