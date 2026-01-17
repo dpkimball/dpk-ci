@@ -12,8 +12,12 @@ on:
     types: [opened, synchronize, reopened]
     paths:
       - 'base-images/fastapi/Dockerfile.base'
+      - 'base-images/fastapi/pyproject.toml'
       - 'base-images/dagster/Dockerfile.base'
+      - 'base-images/dagster/pyproject.toml'
+      - 'base-images/dagster/uv.lock'
       - 'base-images/frontend/Dockerfile.base'
+      - 'base-images/frontend/package.json'
       - '.github/workflows/build-base-images.yml'
   schedule:
     # Rebuild base images weekly to pick up security updates
@@ -114,6 +118,13 @@ jobs:
             exit 1
           fi
           echo "✅ Using base pyproject.toml from repository"
+          echo "Verifying dagster-k8s is included in dependencies:"
+          if grep -E "^\s*[\"']dagster-k8s" base-images/dagster/pyproject.toml; then
+            echo "✅ dagster-k8s found in dependencies"
+          else
+            echo "⚠️  Warning: dagster-k8s not found in dependencies (required for K8sRunLauncher)"
+            exit 1
+          fi
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
