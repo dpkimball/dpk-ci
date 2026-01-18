@@ -352,29 +352,39 @@ jobs:
           PYPI_USERNAME: ${{ inputs.pypi_username != '' && inputs.pypi_username || secrets.PRIVATE_PYPI_USERNAME }}
           PYPI_PASSWORD: ${{ inputs.pypi_password != '' && inputs.pypi_password || secrets.PRIVATE_PYPI_PASSWORD }}
         run: |
-          # Extract PyPI host and port from URL
-          # Handle URLs like: http://user:pass@host:port/simple/ or http://host:port/simple/
-          PYPI_BASE_URL="${PYPI_URL}"
-          if [[ "$PYPI_BASE_URL" =~ ^https?:// ]]; then
-            # Remove protocol
-            PYPI_BASE_URL="${PYPI_BASE_URL#*://}"
-            # Remove credentials if present
-            PYPI_BASE_URL="${PYPI_BASE_URL#*@}"
-            # Remove path
-            PYPI_BASE_URL="${PYPI_BASE_URL%%/*}"
+          # Extract PyPI base URL and ensure /simple/ suffix
+          BASE_URL="${PYPI_URL}"
+          if [[ ! "$BASE_URL" =~ /simple/?$ ]]; then
+            BASE_URL="${BASE_URL%/}/simple/"
           fi
           
-          PYPI_HOST="${PYPI_BASE_URL%%:*}"
-          PYPI_PORT="${PYPI_BASE_URL##*:}"
-          if [[ "$PYPI_PORT" == "$PYPI_HOST" ]]; then
+          # Extract host:port from URL (remove protocol and path)
+          # Handle URLs like: http://host:port/simple/ or http://user:pass@host:port/simple/
+          REST="${BASE_URL#*://}"
+          REST="${REST#*@}"  # Remove credentials if present
+          HOST_PORT="${REST%%/*}"
+          
+          # Extract host and port
+          if [[ "$HOST_PORT" =~ : ]]; then
+            PYPI_HOST="${HOST_PORT%%:*}"
+            PYPI_PORT="${HOST_PORT##*:}"
+          else
+            PYPI_HOST="$HOST_PORT"
             PYPI_PORT="80"
+          fi
+          
+          # Determine protocol
+          if [[ "$BASE_URL" =~ ^https:// ]]; then
+            PROTO="https"
+          else
+            PROTO="http"
           fi
           
           # Normalize package name (match underscores in filenames)
           PACKAGE_NAME_SAFE=$(echo "${{ inputs.package_name }}" | tr '-' '_')
           
           # Fetch the latest matching wheel from PyPI simple index
-          PACKAGE_URL="http://${PYPI_HOST}:${PYPI_PORT}/simple/${{ inputs.package_name }}/"
+          PACKAGE_URL="${PROTO}://${PYPI_HOST}:${PYPI_PORT}/simple/${{ inputs.package_name }}/"
           WHEEL=$(curl -s -u "${PYPI_USERNAME}:${PYPI_PASSWORD}" "$PACKAGE_URL" \
             | grep -oE "${PACKAGE_NAME_SAFE}-[0-9]+\.[0-9]+\.[0-9]+.*\.whl" \
             | sort -V | tail -n1 || true)
