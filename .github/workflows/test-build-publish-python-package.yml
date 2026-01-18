@@ -398,6 +398,21 @@ jobs:
             LATEST_VERSION="0.0.0"
           fi
           
+          # Check version in pyproject.toml
+          PYPROJECT="${{ inputs.working_directory }}/pyproject.toml"
+          if [[ -f "$PYPROJECT" ]]; then
+            PYPROJECT_VERSION=$(grep -E '^[[:space:]]*version[[:space:]]*=' "$PYPROJECT" | sed -E 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"([^"]+)"/\1/' || true)
+            if [[ -n "$PYPROJECT_VERSION" ]]; then
+              # Compare versions: if pyproject.toml version is higher, use it
+              # Simple version comparison: compare as strings with sort -V
+              HIGHER_VERSION=$(printf "%s\n%s" "$LATEST_VERSION" "$PYPROJECT_VERSION" | sort -V | tail -n1)
+              if [[ "$HIGHER_VERSION" == "$PYPROJECT_VERSION" ]] && [[ "$PYPROJECT_VERSION" != "$LATEST_VERSION" ]]; then
+                echo "📋 pyproject.toml version ($PYPROJECT_VERSION) is higher than PyPI version ($LATEST_VERSION), using pyproject.toml version"
+                LATEST_VERSION="$PYPROJECT_VERSION"
+              fi
+            fi
+          fi
+          
           # Increment patch version
           MAJOR=$(echo "$LATEST_VERSION" | cut -d. -f1)
           MINOR=$(echo "$LATEST_VERSION" | cut -d. -f2)
