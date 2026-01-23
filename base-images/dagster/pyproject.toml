@@ -2,7 +2,7 @@
 name = "dagster-base"
 version = "0.0.0"
 description = "Base dependencies for Dagster services (no private packages)"
-requires-python = ">=3.10,<3.11"
+requires-python = ">=3.10,<3.13"
 
 dependencies = [
     # Core Dagster dependencies (matching story-runner usage)
@@ -11,6 +11,7 @@ dependencies = [
     "dagster-postgres",
     "dagster-docker",
     "dagster-graphql",
+    "dagster-k8s",  # Required for K8sRunLauncher
     # Database
     "psycopg2-binary>=2.9.0",
     # Core Python libraries
