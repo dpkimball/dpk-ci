@@ -58,46 +58,39 @@ runs:
           echo "PIP_TRUSTED_HOST=${HOST}" >> "$GITHUB_ENV"
         fi
         
-        # Test connectivity to private PyPI - MUST be reachable for builds to succeed
+        # Test connectivity to private PyPI. Do NOT fail the job if unreachable:
+        # fall back to public PyPI only so the workflow can continue (e.g. lint/test
+        # that don't need private packages, or to get a clearer error at uv sync).
         SAFE_URL="$(echo "${PRIVATE_URL}" | sed -E 's#(https?://)[^/@]+@#\1#')"
         echo "Testing connectivity to private PyPI at ${SAFE_URL}..."
-        
-        if ! command -v curl >/dev/null 2>&1; then
-          echo "❌ Error: curl is not available, cannot verify PyPI connectivity"
-          exit 1
+
+        USE_PRIVATE_PYPI=false
+        if command -v curl >/dev/null 2>&1; then
+          if curl -fsSI --connect-timeout 10 --max-time 15 "${PRIVATE_URL}" >/dev/null 2>&1; then
+            USE_PRIVATE_PYPI=true
+            echo "✅ Private PyPI is reachable"
+          elif curl -fsS --connect-timeout 10 --max-time 15 "${PRIVATE_URL}" >/dev/null 2>&1; then
+            USE_PRIVATE_PYPI=true
+            echo "✅ Private PyPI is reachable (HEAD not supported, GET succeeded)"
+          fi
         fi
-        
-        # Test with HEAD request first (faster), fall back to GET if HEAD not supported
-        # Use longer timeout for self-hosted runners that may need more time
-        if curl -fsSI --connect-timeout 10 --max-time 15 "${PRIVATE_URL}" >/dev/null 2>&1; then
-          echo "✅ Private PyPI is reachable"
-        elif curl -fsS --connect-timeout 10 --max-time 15 "${PRIVATE_URL}" >/dev/null 2>&1; then
-          echo "✅ Private PyPI is reachable (HEAD not supported, GET succeeded)"
+
+        if [ "$USE_PRIVATE_PYPI" = "false" ]; then
+          echo "⚠️  Private PyPI unavailable (curl missing or ${SAFE_URL} unreachable) - using public PyPI only"
+          echo "   Jobs requiring private packages may fail at uv sync with 'package not found'."
+          echo "   Runner: ${RUNNER_NAME:-unknown}, OS: ${RUNNER_OS:-unknown}"
+          echo "UV_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
+          echo "PIP_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
+          echo "UV_EXTRA_INDEX_URL=" >> "$GITHUB_ENV"
+          echo "PIP_EXTRA_INDEX_URL=" >> "$GITHUB_ENV"
+          echo ""
+          echo "✅ PyPI configured (public only fallback)"
         else
-          echo "❌ Error: Private PyPI at ${SAFE_URL} is unreachable"
-          echo "   This is a critical failure - vital packages cannot be retrieved"
+          echo "UV_INDEX_URL=${PRIVATE_URL}" >> "$GITHUB_ENV"
+          echo "PIP_INDEX_URL=${PRIVATE_URL}" >> "$GITHUB_ENV"
+          echo "UV_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
+          echo "PIP_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
           echo ""
-          echo "   Diagnostic information:"
-          echo "   - PyPI URL: ${SAFE_URL}"
-          echo "   - Runner: ${RUNNER_NAME:-unknown}"
-          echo "   - Runner OS: ${RUNNER_OS:-unknown}"
-          echo ""
-          echo "   Please verify:"
-          echo "   - The QA PyPI server is running"
-          echo "   - Network connectivity between GitHub Actions runner and the PyPI server"
-          echo "   - Repository secrets are correctly configured (PRIVATE_PYPI_URL, PRIVATE_PYPI_USERNAME, PRIVATE_PYPI_PASSWORD)"
-          echo "   - For self-hosted runners: PyPI server should be accessible from the runner's network"
-          exit 1
+          echo "✅ PyPI configured for uv and pip"
+          echo "📋 Primary: Private PyPI (${SAFE_URL}), Extra: https://pypi.org/simple"
         fi
-        
-        # Configure index URLs - private PyPI as primary, public as fallback
-        echo "UV_INDEX_URL=${PRIVATE_URL}" >> "$GITHUB_ENV"
-        echo "PIP_INDEX_URL=${PRIVATE_URL}" >> "$GITHUB_ENV"
-        echo "UV_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
-        echo "PIP_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
-        
-        echo ""
-        echo "✅ PyPI configured for uv and pip"
-        echo "📋 Configuration Summary:"
-        echo "   Primary Index: Private PyPI (${SAFE_URL})"
-        echo "   Extra Index: https://pypi.org/simple"
