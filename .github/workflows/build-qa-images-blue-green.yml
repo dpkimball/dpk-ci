@@ -72,6 +72,23 @@ on:
         required: false
         type: string
         default: '{}'
+
+      # Vendored dependency support (optional — for repos that require a pre-build checkout + vendor step)
+      extra_checkout_repo:
+        description: 'Extra private repo to checkout before building (e.g. dpkimball/dpk-client)'
+        required: false
+        type: string
+        default: ''
+      extra_checkout_path:
+        description: 'Path to checkout extra_checkout_repo into (relative to workspace)'
+        required: false
+        type: string
+        default: 'vendor-src'
+      vendor_script:
+        description: 'Script to run after extra checkout to vendor deps (e.g. bash scripts/vendor_dpk_client.sh)'
+        required: false
+        type: string
+        default: ''
     
     secrets:
       PAT_WORKFLOWGITACTION:
@@ -166,6 +183,18 @@ jobs:
 
           echo "UV_EXTRA_INDEX_URL=https://pypi.org/simple"  >> "$GITHUB_ENV"
           echo "PIP_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
+
+      - name: Checkout extra repository
+        if: inputs.extra_checkout_repo != ''
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ inputs.extra_checkout_repo }}
+          path: ${{ inputs.extra_checkout_path }}
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+      - name: Run vendor script
+        if: inputs.vendor_script != ''
+        run: bash ${{ inputs.vendor_script }}
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
