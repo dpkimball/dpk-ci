@@ -1,0 +1,127 @@
+name: Promote Local Image to GHCR (Tier 1)
+
+# Tier-1 reusable — called by deploy-qa.yml / test-and-build-ai.yml only.
+# Do not call directly from consumer repos.
+# Spec: keepsake-codev/specs/0040-unified-qa-image-deploy.md
+
+on:
+  workflow_call:
+    inputs:
+      image_name:
+        description: 'Docker image name (used for local pull; also for GHCR repo when ghcr_repository is not set)'
+        required: true
+        type: string
+      short_sha:
+        description: '7-character commit SHA'
+        required: true
+        type: string
+      local_registry:
+        description: 'Local registry host:port the runner pushed to'
+        required: false
+        type: string
+        default: '192.168.86.47:30500'
+      ghcr_repository:
+        description: 'Full GHCR repository path without tag (e.g. ghcr.io/owner/image). Defaults to ghcr.io/{owner}/{image_name}.'
+        required: false
+        type: string
+        default: ''
+      promote_tag:
+        description: 'Tag to push to GHCR (required — failure fails the job). Defaults to sha-{short_sha}.'
+        required: false
+        type: string
+        default: ''
+      push_mutable_tags:
+        description: 'Also push latest and branch-name tags (continue-on-error; does not fail the job)'
+        required: false
+        type: boolean
+        default: true
+      runner:
+        description: 'Runner label — must be the same runner that holds the local image'
+        required: false
+        type: string
+        default: 'self-hosted'
+    secrets:
+      PAT_WORKFLOWGITACTION:
+        required: true
+    outputs:
+      ghcr_tag:
+        description: 'Full GHCR tag that was pushed (e.g. ghcr.io/owner/image:sha-abc1234)'
+        value: ${{ jobs.promote.outputs.ghcr_tag }}
+      promote_succeeded:
+        description: 'true when the required GHCR push succeeded'
+        value: ${{ jobs.promote.outputs.promote_succeeded }}
+
+permissions:
+  packages: write
+  contents: read
+
+jobs:
+  promote:
+    name: Promote ${{ inputs.image_name }}:sha-${{ inputs.short_sha }} to GHCR
+    runs-on: ${{ inputs.runner }}
+    outputs:
+      ghcr_tag: ${{ steps.push_required.outputs.ghcr_tag }}
+      promote_succeeded: ${{ steps.push_required.outputs.promote_succeeded }}
+
+    steps:
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+      - name: Resolve image coordinates
+        id: coords
+        run: |
+          REPO="${{ inputs.ghcr_repository }}"
+          if [ -z "$REPO" ]; then
+            REPO="ghcr.io/${{ github.repository_owner }}/${{ inputs.image_name }}"
+          fi
+          TAG="${{ inputs.promote_tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="sha-${{ inputs.short_sha }}"
+          fi
+          LOCAL_SRC="${{ inputs.local_registry }}/${{ inputs.image_name }}:sha-${{ inputs.short_sha }}"
+          echo "ghcr_repo=${REPO}" >> "$GITHUB_OUTPUT"
+          echo "promote_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "local_src=${LOCAL_SRC}" >> "$GITHUB_OUTPUT"
+          echo "Promoting ${LOCAL_SRC} → ${REPO}:${TAG}"
+
+      - name: Pull from local registry
+        run: docker pull "${{ steps.coords.outputs.local_src }}"
+
+      - name: Tag and push required GHCR tag
+        id: push_required
+        run: |
+          set -euo pipefail
+          GHCR_TAG="${{ steps.coords.outputs.ghcr_repo }}:${{ steps.coords.outputs.promote_tag }}"
+          docker tag "${{ steps.coords.outputs.local_src }}" "${GHCR_TAG}"
+          docker push "${GHCR_TAG}"
+          echo "✅ Pushed ${GHCR_TAG}"
+          echo "ghcr_tag=${GHCR_TAG}" >> "$GITHUB_OUTPUT"
+          echo "promote_succeeded=true" >> "$GITHUB_OUTPUT"
+
+      - name: Login to GHCR (refresh before mutable tags)
+        if: inputs.push_mutable_tags
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+      - name: Push mutable tags (latest, branch)
+        if: inputs.push_mutable_tags
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          SRC="${{ steps.coords.outputs.local_src }}"
+          REPO="${{ steps.coords.outputs.ghcr_repo }}"
+          for tag in latest "${{ github.ref_name }}"; do
+            docker tag "${SRC}" "${REPO}:${tag}"
+            if docker push "${REPO}:${tag}"; then
+              echo "✅ Pushed ${REPO}:${tag}"
+            else
+              echo "::warning title=Optional GHCR tag push failed::${REPO}:${tag} — required tag and Helm update unaffected"
+            fi
+          done

@@ -61,6 +61,28 @@ on:
         type: string
         default: ''
 
+      # v2 deployment inputs (spec 0040) — all default off for backward compat
+      deploy_qa_v2:
+        description: 'Enable v2 promote + extracted Helm jobs (spec 0040). Default false; existing callers unaffected.'
+        required: false
+        type: boolean
+        default: false
+      service_profile:
+        description: 'Service profile: decipher | brain | app-single. Auto-detected from helm_chart_path / image_name when empty.'
+        required: false
+        type: string
+        default: ''
+      promote_to_ghcr:
+        description: 'Push sha tag (required) + mutable tags to GHCR on master push (v2 only)'
+        required: false
+        type: boolean
+        default: true
+      ghcr_image_name:
+        description: 'GHCR package name when it differs from image_name (v2 only)'
+        required: false
+        type: string
+        default: ''
+
     secrets:
       PRIVATE_PYPI_URL:
         required: true
@@ -384,7 +406,7 @@ jobs:
     name: Update Helm Values (Local Image)
     needs: build
     runs-on: ${{ inputs.runner }}
-    if: inputs.helm_chart_path != ''
+    if: inputs.helm_chart_path != '' && inputs.deploy_qa_v2 != true
     permissions:
       contents: write
       pull-requests: write
@@ -490,3 +512,62 @@ jobs:
             **To promote to GHCR:** Use the promotion workflow to push this image to GitHub Container Registry.
           labels: automated
           delete-branch: true
+
+  # ── v2 jobs (deploy_qa_v2: true only) ─────────────────────────────────────
+  # All three are master-push only. Existing callers without deploy_qa_v2: true
+  # are unaffected — update-helm-values (above) continues to run for them.
+
+  promote-ghcr:
+    name: Promote to GHCR (v2)
+    needs: build
+    if: >-
+      inputs.deploy_qa_v2 == true &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      inputs.promote_to_ghcr == true
+    uses: ./.github/workflows/promote-local-to-ghcr.yml
+    with:
+      image_name: ${{ inputs.image_name }}
+      short_sha: ${{ needs.build.outputs.short_sha }}
+      ghcr_repository: ${{ inputs.ghcr_image_name != '' && format('ghcr.io/{0}/{1}', github.repository_owner, inputs.ghcr_image_name) || '' }}
+    secrets:
+      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+  update-helm-v2:
+    # Brain / app-single: Helm uses GHCR image; waits for promote to succeed.
+    name: Update Helm v2 — GHCR image (brain/app-single)
+    needs: [build, promote-ghcr]
+    if: >-
+      inputs.deploy_qa_v2 == true &&
+      inputs.helm_chart_path != '' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      inputs.service_profile != 'decipher' &&
+      !(inputs.service_profile == '' && contains(inputs.helm_chart_path, 'decipher'))
+    uses: ./.github/workflows/update-helm-values-qa.yml
+    with:
+      helm_chart_path: ${{ inputs.helm_chart_path }}
+      image_repository: ${{ format('ghcr.io/{0}/{1}', github.repository_owner, inputs.ghcr_image_name || inputs.image_name) }}
+      image_tag: ${{ format('sha-{0}', needs.build.outputs.short_sha) }}
+      service_name: ${{ inputs.image_name }}
+    secrets:
+      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+  update-helm-v2-local:
+    # Decipher: Helm uses localhost:30500 (kubelet NodePort); runs parallel to promote.
+    name: Update Helm v2 — local registry (decipher)
+    needs: build
+    if: >-
+      inputs.deploy_qa_v2 == true &&
+      inputs.helm_chart_path != '' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      (inputs.service_profile == 'decipher' || (inputs.service_profile == '' && contains(inputs.helm_chart_path, 'decipher')))
+    uses: ./.github/workflows/update-helm-values-qa.yml
+    with:
+      helm_chart_path: ${{ inputs.helm_chart_path }}
+      image_repository: ${{ format('localhost:30500/{0}', inputs.image_name) }}
+      image_tag: ${{ format('sha-{0}', needs.build.outputs.short_sha) }}
+      service_name: ${{ inputs.image_name }}
+    secrets:
+      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
