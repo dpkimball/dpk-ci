@@ -150,9 +150,9 @@ jobs:
           UV_INDEX_URL: ${{ env.UV_INDEX_URL }}
           UV_EXTRA_INDEX_URL: ${{ env.UV_EXTRA_INDEX_URL }}
         run: |
-          # Check and regenerate lock file if it contains old IP (192.168.86.23)
-          if [ -f uv.lock ] && grep -q "192.168.86.23" uv.lock 2>/dev/null; then
-            echo "⚠️  Lock file contains old IP (192.168.86.23), regenerating..."
+          # Regenerate lock when it pins dev-only indexes unreachable in CI/Docker
+          if [ -f uv.lock ] && grep -qE 'localhost:31126|192\.168\.86\.23' uv.lock 2>/dev/null; then
+            echo "⚠️  Lock file contains dev-only PyPI URLs (localhost or stale IP), regenerating..."
             rm -f uv.lock
           fi
           if [ -z "${UV_EXTRA_INDEX_URL:-}" ]; then
@@ -304,6 +304,13 @@ jobs:
           pypi_url: ${{ secrets.PRIVATE_PYPI_URL }}
           pypi_username: ${{ secrets.PRIVATE_PYPI_USERNAME }}
           pypi_password: ${{ secrets.PRIVATE_PYPI_PASSWORD }}
+
+      - name: Drop uv.lock with dev-only PyPI URLs (Docker build context)
+        run: |
+          if [ -f uv.lock ] && grep -qE 'localhost:31126|192\.168\.86\.23' uv.lock 2>/dev/null; then
+            echo "⚠️  uv.lock pins wheels to dev-only PyPI; removing before Docker build"
+            rm -f uv.lock
+          fi
 
       - name: Try to reuse local PR image (master only)
         id: image_action
