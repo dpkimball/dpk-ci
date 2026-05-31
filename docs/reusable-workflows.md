@@ -7,7 +7,7 @@ Workflows are organized in three tiers. Consumers call tier-2 orchestrators only
 | Tier | Role | Files |
 |------|------|-------|
 | 1 — Atomic helpers | Single-responsibility steps; not called by consumers | `promote-local-to-ghcr.yml`, `update-helm-values-qa.yml` |
-| 2 — Orchestrators | Compose tier-1 helpers; consumers call these | `deploy-qa.yml` *(P2)*, `test-and-build-ai.yml` *(alias after P2)*, `test-build-publish-python-package.yml`, `build-qa-images-blue-green.yml` |
+| 2 — Orchestrators | Compose tier-1 helpers; consumers call these | `deploy-qa.yml` *(canonical)*, `test-and-build-ai.yml` *(alias — `deploy_qa_v2: false` default)*, `test-build-publish-python-package.yml`, `build-qa-images-blue-green.yml` *(legacy — P5)* |
 | 3 — Consumer workflows | Thin `workflow_call` + project-specific inputs | each app's `ci.yml` |
 
 ```
@@ -102,9 +102,15 @@ jobs:
 
 ---
 
-### 2. `test-and-build-ai.yml`
+### 2. `deploy-qa.yml` *(canonical — use this for new consumers)*
 
-> **After P2 (spec 0040):** This file becomes a thin alias for `deploy-qa.yml`. New consumers should use `deploy-qa.yml` directly. Existing callers continue working unchanged.
+Canonical QA orchestrator. `deploy_qa_v2: true` by default. New consumers should call this directly. See usage example under `test-and-build-ai.yml`; replace `test-and-build-ai.yml` with `deploy-qa.yml` and drop `deploy_qa_v2`.
+
+---
+
+### 3. `test-and-build-ai.yml` *(alias — existing callers; `deploy_qa_v2: false` default)*
+
+> Thin alias for `deploy-qa.yml`. Existing callers continue working unchanged. The `deploy_qa_v2` default flips to `true` in the P3 release window (paired with keepsake-brain migration).
 
 **Comprehensive workflow** for AI modules that combines testing and Docker image building. Used by `image-ai`, `audio-ai`, `video-ai`, `text-ai`, and other AI modules.
 
@@ -431,6 +437,5 @@ Updates `.image.repository`, `.image.tag`, `.image.pullPolicy` in a keepsake-inf
 ## Future Workflows
 
 Additional reusable workflows planned:
-- `deploy-qa.yml` — canonical QA orchestrator (P2, spec 0040); `test-and-build-ai.yml` becomes a thin alias
 - `deploy-k8s.yml` - Deploy to Kubernetes using Helm
 - `security-scan.yml` - Scan images for vulnerabilities

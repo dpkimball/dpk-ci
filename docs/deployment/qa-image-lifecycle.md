@@ -28,15 +28,15 @@ Profile is auto-detected when `service_profile` input is empty:
 - `image_name == "keepsake-brain"` → `brain`
 - otherwise → `app-single`
 
-## As-built vs target (end of P2)
+## As-built (end of P2)
 
-| Concern | Before (P1 opt-in) | After P2 (v2 default) |
-|---------|--------------------|-----------------------|
+| Concern | Before P1 | P2 (current) |
+|---------|-----------|--------------|
 | Promote logic | Inline in `keepsake-brain/ci.yml` | `promote-local-to-ghcr.yml` (tier 1) |
 | Helm update | Inline in `test-and-build-ai.yml` | `update-helm-values-qa.yml` (tier 1) |
-| Consumer call site | `test-and-build-ai.yml@master` | `deploy-qa.yml@master` (preferred) |
-| `test-and-build-ai.yml` | Orchestrator | Thin alias for `deploy-qa.yml` |
-| `promote-image-to-ghcr.yml` | Deprecated stub (exits 1) | **Deleted** (P2) |
+| Consumer call site | `test-and-build-ai.yml@master` | `deploy-qa.yml@master` (preferred for new consumers) |
+| `test-and-build-ai.yml` | Orchestrator | Thin alias (`deploy_qa_v2: false` default until P3 flip) |
+| `promote-image-to-ghcr.yml` | Deprecated stub (exits 1) | **Deleted** |
 
 ## Current per-service state
 
