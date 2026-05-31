@@ -1,10 +1,10 @@
 name: Test and Build AI (Reusable)
 
 # Legacy alias — canonical workflow is deploy-qa.yml (spec 0040).
-# Forwards all inputs explicitly. deploy_qa_v2 defaults false here for backward compat.
+# Forwards all inputs explicitly. deploy_qa_v2 defaults true (P3 flip, 2026-05-31).
 #
 # When adding inputs to deploy-qa.yml, update this forward list in the same PR.
-# Alias deploy_qa_v2 default flip: bundled with P3 (keepsake-brain migration).
+# Callers needing v1 compat must pass deploy_qa_v2: false explicitly.
 # See: keepsake-codev/plans/0040-unified-qa-image-deploy.md §P2.2
 
 on:
@@ -45,7 +45,7 @@ on:
       deploy_qa_v2:
         required: false
         type: boolean
-        default: false
+        default: true
       service_profile:
         required: false
         type: string
