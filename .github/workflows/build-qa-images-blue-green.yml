@@ -37,6 +37,11 @@ on:
         required: false
         type: string
         default: ''
+      frontend_dockerfile_test:
+        description: 'Frontend test Dockerfile path (default: $frontend_context/Dockerfile.test)'
+        required: false
+        type: string
+        default: ''
 
       # Environment selection
       environment:
@@ -418,7 +423,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ${{ inputs.frontend_context }}
-          file: ${{ inputs.frontend_context }}/Dockerfile.test
+          file: ${{ inputs.frontend_dockerfile_test != '' && inputs.frontend_dockerfile_test || format('{0}/Dockerfile.test', inputs.frontend_context) }}
           platforms: linux/amd64
           push: true
           pull: true
