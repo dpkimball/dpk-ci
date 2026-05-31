@@ -382,6 +382,18 @@ When adding new reusable workflows:
 
 ---
 
+## Deprecated workflows
+
+### `promote-image-to-ghcr.yml` (deprecated 2026-05-31)
+
+**Do not call.** No production repository uses this via `workflow_call`. Invoking it fails immediately.
+
+Originally planned as a manual GHCR promotion step after `test-and-build-ai` (local registry first). Dagster media QA never wired it; images stay on `localhost:30500` unless promoted by some other process.
+
+Replacement for a consistent deploy path: TBD — see [qa-image-lifecycle.md](deployment/qa-image-lifecycle.md).
+
+---
+
 ## Future Workflows
 
 Additional reusable workflows planned:
