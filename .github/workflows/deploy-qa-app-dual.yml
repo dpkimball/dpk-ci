@@ -116,6 +116,16 @@ on:
         required: false
         type: string
         default: ''
+      skip_build:
+        description: 'When true, skip Docker build (images already tagged on PR merge path, e.g. dpk-dashboard)'
+        required: false
+        type: boolean
+        default: false
+      image_tag:
+        description: 'Full Helm image tag when skip_build (e.g. qa-blue-abc1234)'
+        required: false
+        type: string
+        default: ''
 
     secrets:
       PAT_WORKFLOWGITACTION:
@@ -134,6 +144,7 @@ permissions:
 
 jobs:
   build:
+    if: inputs.skip_build != true
     uses: dpkimball/keepsake-images/.github/workflows/build-qa-images-blue-green.yml@master
     with:
       backend_image_name: ${{ inputs.backend_image_name }}
@@ -161,6 +172,7 @@ jobs:
   update-helm-app-stack:
     name: Update Helm (app-stack) — ${{ inputs.stack_name }}
     needs: build
+    if: always() && (needs.build.result == 'success' || (inputs.skip_build == true && needs.build.result == 'skipped'))
     permissions:
       contents: read
       pull-requests: write
@@ -168,7 +180,7 @@ jobs:
     with:
       helm_scope: app-stack
       stack_name: ${{ inputs.stack_name }}
-      image_tag: ${{ format('{0}-{1}', inputs.qa_slot, needs.build.outputs.short) }}
+      image_tag: ${{ inputs.image_tag != '' && inputs.image_tag || format('{0}-{1}', inputs.qa_slot, needs.build.outputs.short) }}
       backend_chart_path: ${{ inputs.backend_chart_path }}
       frontend_chart_path: ${{ inputs.frontend_chart_path }}
       prestart_chart_path: ${{ inputs.prestart_chart_path }}
