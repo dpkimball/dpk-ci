@@ -12,7 +12,7 @@ push to master
   └── build → local registry (192.168.86.47:30500/{image}:sha-{sha})
         ├── promote-local-to-ghcr  →  ghcr.io/{owner}/{image}:sha-{sha}  (required)
         │                             ghcr.io/{owner}/{image}:latest       (optional)
-        └── update-helm-values-qa →  keepsake-infra PR
+        └── update-helm-values-qa →  keepsake-infra PR (merge → ArgoCD sync)
 ```
 
 ## Service profiles
@@ -28,48 +28,38 @@ Profile is auto-detected when `service_profile` input is empty:
 - `image_name == "keepsake-brain"` → `brain`
 - otherwise → `app-single`
 
-## As-built (end of P2)
+## Workflow library (as-built)
 
-| Concern | Before P1 | P2 (current) |
-|---------|-----------|--------------|
-| Promote logic | Inline in `keepsake-brain/ci.yml` | `promote-local-to-ghcr.yml` (tier 1) |
-| Helm update | Inline in `test-and-build-ai.yml` | `update-helm-values-qa.yml` (tier 1) |
-| Consumer call site | `test-and-build-ai.yml@master` | `deploy-qa.yml@master` (preferred for new consumers) |
-| `test-and-build-ai.yml` | Orchestrator | Thin alias (`deploy_qa_v2: false` default until P3 flip) |
-| `promote-image-to-ghcr.yml` | Deprecated stub (exits 1) | **Deleted** |
+| Tier | Workflow | Role |
+|------|----------|------|
+| 1 | `promote-local-to-ghcr.yml` | Pull `sha-*` from local registry → push GHCR (required tag + optional mutable) |
+| 1 | `update-helm-values-qa.yml` | Bump `values-qa.yaml` in keepsake-infra → automated PR |
+| 2 | `deploy-qa.yml` | Canonical orchestrator (test, build, promote, helm v2) |
+| 2 | `test-and-build-ai.yml` | Thin alias → `deploy-qa.yml` (`deploy_qa_v2: true` default) |
 
-## Current per-service state
+**Consumer repos** call `deploy-qa.yml@master` with `secrets: inherit` and **job-level** `permissions` on the `uses` job (`contents: read`, `packages: write`, `pull-requests: write`). The reusable workflow declares optional `HUGGINGFACE_HUB_TOKEN` when tests need it. Nested `uses` jobs inside `deploy-qa.yml` must use FQCN paths (`dpkimball/keepsake-images/.../...@master`), not `./` relative paths.
 
-### Dagster media services (text/image/video-decipher)
+## Current per-service state (2026-05-31)
 
-- **Profile:** `decipher`
-- **Build:** `test-and-build-ai.yml` → local registry
-- **QA Helm:** `localhost:30500/{image}:sha-{sha}`
-- **GHCR:** Not yet automated (enabled when `deploy_qa_v2: true`)
-- **Migration:** Add `deploy_qa_v2: true, service_profile: decipher` to call site (P4)
+| Service | CI consumer | Profile | QA deploy status |
+|---------|-------------|---------|------------------|
+| **keepsake-brain** | `keepsake-brain/ci.yml` → `deploy-qa` | `brain` | **Live** — `ghcr.io/dpkimball/keepsake-brain:sha-bf6c130` (infra merged) |
+| **text-decipher** | `test-and-build.yml` → `deploy-qa` | `decipher` | **Live** — `localhost:30500/text-decipher:sha-0645f88` (infra merged) |
+| **image-decipher** | P4 branch / PR #13 | `decipher` | **Pending** — master still on legacy `test-and-build-ai` |
+| **video-decipher** | P4 branch / PR #8 | `decipher` | **Pending** — master still on legacy workflow |
+| **foreman / keepsake / dashboard** | `build-qa-images-blue-green.yml`, etc. | `app-single` / dual | **Not migrated** (P5–P6) |
 
-### keepsake-brain (LangGraph)
-
-- **Profile:** `brain`
-- **Build:** `test-and-build-ai.yml` → local registry
-- **QA Helm:** `ghcr.io/dpkimball/keepsake-brain:sha-{sha}`
-- **Promote:** Inline job in `keepsake-brain/ci.yml` (migrates to tier-1 in P3)
-- **Migration:** Switch to `deploy-qa.yml` with `service_profile: brain` (P3)
-
-### keepsake / dpk-dashboard / foreman (apps)
-
-- **Profile:** `app-single` (frontend+backend = `app-dual`, P5)
-- **Build:** `build-qa-images-blue-green.yml` → GHCR `qa-blue-{sha}`
-- **Helm:** `update-qa-on-merge.yml` and `create-infra-pr.yml` (absorbed in P5)
-- **Migration:** P5 adds `helm_scope: app-stack` to `update-helm-values-qa.yml`
+Decipher services on `deploy-qa` also promote to GHCR on master push (mirror); QA pods pull from `localhost:30500` per Helm values.
 
 ## Migration phases
 
-| Phase | Repo | Action |
-|-------|------|--------|
-| P1 (current) | keepsake-images | Tier-1 helpers + v2 inputs behind flag |
-| P2 | keepsake-images | `deploy-qa.yml` canonical; alias; delete deprecated stub |
-| P3 | keepsake-brain + keepsake-images | Brain → `deploy-qa`; alias `deploy_qa_v2` default flip |
-| P4 | decipher ×3 | Explicit `service_profile: decipher`; verify GHCR mirror |
-| P5 | keepsake-images + apps | `app-dual`; `app-stack` Helm; absorb `update-qa-on-merge` + `create-infra-pr` |
-| P6 | keepsake-images + codev | Retire `build-qa-images-blue-green` |
+| Phase | Status | Repo / action |
+|-------|--------|----------------|
+| P1 | Done | Tier-1 helpers + v2 flag |
+| P2 | Done | `deploy-qa.yml` canonical; alias; delete `promote-image-to-ghcr.yml` |
+| P3 | Done | Brain → `deploy-qa`; alias default `deploy_qa_v2: true`; fixes #135–#137, brain #41 |
+| P4 | **In progress** | decipher ×3 → `deploy-qa` + `service_profile: decipher` (text merged; image/video PRs open) |
+| P5 | Pending | `app-dual`; `helm_scope: app-stack`; absorb `update-qa-on-merge` + `create-infra-pr` |
+| P6 | Pending | Retire `build-qa-images-blue-green.yml` |
+
+Spec / plan: `keepsake-codev` **0040** (`implementing`).
