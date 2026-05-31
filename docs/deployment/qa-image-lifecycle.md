@@ -35,6 +35,7 @@ Profile is auto-detected when `service_profile` input is empty:
 | 1 | `promote-local-to-ghcr.yml` | Pull `sha-*` from local registry → push GHCR (required tag + optional mutable) |
 | 1 | `update-helm-values-qa.yml` | Bump `values-qa.yaml` in keepsake-infra → automated PR |
 | 2 | `deploy-qa.yml` | Canonical orchestrator (test, build, promote, helm v2) |
+| 2 | `deploy-qa-app-dual.yml` | App-stack orchestrator (blue/green build + Helm PR) — P5 |
 | 2 | `test-and-build-ai.yml` | Thin alias → `deploy-qa.yml` (`deploy_qa_v2: true` default) |
 
 **Consumer repos** call `deploy-qa.yml@master` with `secrets: inherit` and **job-level** `permissions` on the `uses` job (`contents: read`, `packages: write`, `pull-requests: write`). The reusable workflow declares optional `HUGGINGFACE_HUB_TOKEN` when tests need it. Nested `uses` jobs inside `deploy-qa.yml` must use FQCN paths (`dpkimball/keepsake-images/.../...@master`), not `./` relative paths.
@@ -45,9 +46,9 @@ Profile is auto-detected when `service_profile` input is empty:
 |---------|-------------|---------|------------------|
 | **keepsake-brain** | `keepsake-brain/ci.yml` → `deploy-qa` | `brain` | **Live** — `ghcr.io/dpkimball/keepsake-brain:sha-bf6c130` (infra merged) |
 | **text-decipher** | `test-and-build.yml` → `deploy-qa` | `decipher` | **Live** — `localhost:30500/text-decipher:sha-0645f88` (infra merged) |
-| **image-decipher** | P4 branch / PR #13 | `decipher` | **Pending** — master still on legacy `test-and-build-ai` |
-| **video-decipher** | P4 branch / PR #8 | `decipher` | **Pending** — master still on legacy workflow |
-| **foreman / keepsake / dashboard** | `build-qa-images-blue-green.yml`, etc. | `app-single` / dual | **Not migrated** (P5–P6) |
+| **image-decipher** | `test-and-build.yml` → `deploy-qa` | `decipher` | **Live** — `localhost:30500/image-decipher:sha-2a7b53d` |
+| **video-decipher** | `test-and-build.yml` → `deploy-qa` | `decipher` | **Live** — `localhost:30500/video-decipher:sha-873e539` |
+| **foreman / keepsake / dashboard** | `build-qa-images-blue-green.yml`, etc. | `app-dual` | **Migrating** (P5 — foreman first) |
 
 Decipher services on `deploy-qa` also promote to GHCR on master push (mirror); QA pods pull from `localhost:30500` per Helm values.
 
@@ -58,8 +59,8 @@ Decipher services on `deploy-qa` also promote to GHCR on master push (mirror); Q
 | P1 | Done | Tier-1 helpers + v2 flag |
 | P2 | Done | `deploy-qa.yml` canonical; alias; delete `promote-image-to-ghcr.yml` |
 | P3 | Done | Brain → `deploy-qa`; alias default `deploy_qa_v2: true`; fixes #135–#137, brain #41 |
-| P4 | **In progress** | decipher ×3 → `deploy-qa` + `service_profile: decipher` (text merged; image/video PRs open) |
-| P5 | Pending | `app-dual`; `helm_scope: app-stack`; absorb `update-qa-on-merge` + `create-infra-pr` |
-| P6 | Pending | Retire `build-qa-images-blue-green.yml` |
+| P4 | Done | decipher ×3 → `deploy-qa` + `service_profile: decipher` |
+| P5 | **In progress** | `deploy-qa-app-dual.yml` + `helm_scope: app-stack`; foreman consumer first |
+| P6 | Pending | Retire `build-qa-images-blue-green.yml` after all app-dual consumers migrate |
 
 Spec / plan: `keepsake-codev` **0040** (`implementing`).

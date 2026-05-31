@@ -1,0 +1,182 @@
+name: Deploy QA App Dual (Reusable)
+
+# Tier-2 orchestrator for backend + frontend QA apps (spec 0040 P5).
+# Composes build-qa-images-blue-green (build) + update-helm-values-qa (helm_scope: app-stack).
+# Consumer repos keep thin triggers (workflow_run / workflow_dispatch) and call this workflow.
+#
+# Example (foreman update-qa-on-merge-foreman.yml):
+#   jobs:
+#     deploy-qa:
+#       uses: dpkimball/keepsake-images/.github/workflows/deploy-qa-app-dual.yml@master
+#       with:
+#         stack_name: foreman
+#         backend_image_name: foreman-backend
+#         frontend_image_name: foreman-frontend
+#         backend_chart_path: charts/foreman/values-qa.yaml
+#         frontend_chart_path: charts/foreman-frontend/values-qa.yaml
+#         prestart_chart_path: charts/foreman-prestart/values-qa.yaml
+#         extra_checkout_repo: dpkimball/dpk-client
+#         vendor_script: bash scripts/vendor_dpk_client.sh
+#       secrets: inherit
+
+on:
+  workflow_call:
+    inputs:
+      stack_name:
+        description: 'Stack identifier for PR titles (e.g. foreman, keepsake, dpk-dashboard)'
+        required: true
+        type: string
+      backend_image_name:
+        description: 'Backend image name (e.g. foreman-backend)'
+        required: true
+        type: string
+      frontend_image_name:
+        description: 'Frontend image name (e.g. foreman-frontend)'
+        required: true
+        type: string
+      backend_context:
+        description: 'Backend Docker build context'
+        required: false
+        type: string
+        default: './backend'
+      frontend_context:
+        description: 'Frontend Docker build context'
+        required: false
+        type: string
+        default: './frontend'
+      frontend_dockerfile:
+        required: false
+        type: string
+        default: ''
+      frontend_dockerfile_test:
+        required: false
+        type: string
+        default: ''
+      environment:
+        description: 'QA slot tags to produce (blue, green, or both)'
+        required: false
+        type: string
+        default: 'blue'
+      tag_suffix:
+        required: false
+        type: string
+        default: ''
+      registry:
+        required: false
+        type: string
+        default: 'ghcr.io'
+      registry_owner:
+        required: false
+        type: string
+        default: ''
+      runner:
+        required: false
+        type: string
+        default: 'self-hosted'
+      backend_build_args:
+        required: false
+        type: string
+        default: '{}'
+      frontend_build_args:
+        required: false
+        type: string
+        default: '{}'
+      extra_checkout_repo:
+        required: false
+        type: string
+        default: ''
+      extra_checkout_path:
+        required: false
+        type: string
+        default: 'vendor-src'
+      vendor_script:
+        required: false
+        type: string
+        default: ''
+      backend_chart_path:
+        description: 'Helm values path in keepsake-infra for backend chart'
+        required: true
+        type: string
+      frontend_chart_path:
+        description: 'Helm values path in keepsake-infra for frontend chart'
+        required: true
+        type: string
+      prestart_chart_path:
+        description: 'Optional prestart chart values (uses backend image tag)'
+        required: false
+        type: string
+        default: ''
+      qa_slot:
+        description: 'Active QA slot prefix for Helm bump (default qa-blue, matches legacy update-qa-on-merge)'
+        required: false
+        type: string
+        default: 'qa-blue'
+      branch_slug:
+        description: 'Override infra PR branch suffix (default: build short SHA)'
+        required: false
+        type: string
+        default: ''
+
+    secrets:
+      PAT_WORKFLOWGITACTION:
+        required: true
+      PRIVATE_PYPI_URL:
+        required: false
+      PRIVATE_PYPI_USERNAME:
+        required: false
+      PRIVATE_PYPI_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+  packages: write
+  pull-requests: write
+
+jobs:
+  build:
+    uses: dpkimball/keepsake-images/.github/workflows/build-qa-images-blue-green.yml@master
+    with:
+      backend_image_name: ${{ inputs.backend_image_name }}
+      frontend_image_name: ${{ inputs.frontend_image_name }}
+      backend_context: ${{ inputs.backend_context }}
+      frontend_context: ${{ inputs.frontend_context }}
+      frontend_dockerfile: ${{ inputs.frontend_dockerfile }}
+      frontend_dockerfile_test: ${{ inputs.frontend_dockerfile_test }}
+      environment: ${{ inputs.environment }}
+      tag_suffix: ${{ inputs.tag_suffix }}
+      registry: ${{ inputs.registry }}
+      registry_owner: ${{ inputs.registry_owner }}
+      runner: ${{ inputs.runner }}
+      backend_build_args: ${{ inputs.backend_build_args }}
+      frontend_build_args: ${{ inputs.frontend_build_args }}
+      extra_checkout_repo: ${{ inputs.extra_checkout_repo }}
+      extra_checkout_path: ${{ inputs.extra_checkout_path }}
+      vendor_script: ${{ inputs.vendor_script }}
+    secrets:
+      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
+      PRIVATE_PYPI_URL: ${{ secrets.PRIVATE_PYPI_URL }}
+      PRIVATE_PYPI_USERNAME: ${{ secrets.PRIVATE_PYPI_USERNAME }}
+      PRIVATE_PYPI_PASSWORD: ${{ secrets.PRIVATE_PYPI_PASSWORD }}
+
+  update-helm-app-stack:
+    name: Update Helm (app-stack) — ${{ inputs.stack_name }}
+    needs: build
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: dpkimball/keepsake-images/.github/workflows/update-helm-values-qa.yml@master
+    with:
+      helm_scope: app-stack
+      stack_name: ${{ inputs.stack_name }}
+      image_tag: ${{ format('{0}-{1}', inputs.qa_slot, needs.build.outputs.short) }}
+      backend_chart_path: ${{ inputs.backend_chart_path }}
+      frontend_chart_path: ${{ inputs.frontend_chart_path }}
+      prestart_chart_path: ${{ inputs.prestart_chart_path }}
+      backend_image_name: ${{ inputs.backend_image_name }}
+      frontend_image_name: ${{ inputs.frontend_image_name }}
+      registry: ${{ inputs.registry }}
+      registry_owner: ${{ inputs.registry_owner }}
+      branch_slug: ${{ inputs.branch_slug != '' && inputs.branch_slug || needs.build.outputs.short }}
+      runner: ubuntu-latest
+    secrets:
+      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
