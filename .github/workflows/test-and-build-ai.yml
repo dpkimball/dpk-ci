@@ -67,9 +67,15 @@ on:
         required: true
       PAT_WORKFLOWGITACTION:
         required: true
+      HUGGINGFACE_HUB_TOKEN:
+        required: false
 
 jobs:
   deploy-qa:
+    permissions:
+      contents: read
+      packages: write
+      pull-requests: write
     uses: dpkimball/keepsake-images/.github/workflows/deploy-qa.yml@master
     with:
       project_name: ${{ inputs.project_name }}
