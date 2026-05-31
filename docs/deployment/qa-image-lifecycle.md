@@ -48,9 +48,17 @@ Profile is auto-detected when `service_profile` input is empty:
 | **text-decipher** | `test-and-build.yml` → `deploy-qa` | `decipher` | **Live** — `localhost:30500/text-decipher:sha-0645f88` (infra merged) |
 | **image-decipher** | `test-and-build.yml` → `deploy-qa` | `decipher` | **Live** — `localhost:30500/image-decipher:sha-2a7b53d` |
 | **video-decipher** | `test-and-build.yml` → `deploy-qa` | `decipher` | **Live** — `localhost:30500/video-decipher:sha-873e539` |
-| **foreman / keepsake / dashboard** | `build-qa-images-blue-green.yml`, etc. | `app-dual` | **Migrating** (P5 — foreman first) |
+| **foreman / keepsake** | `update-qa-on-merge*.yml` → `deploy-qa-app-dual` | `app-dual` | **Live on master** — next merge opens infra PR via app-stack |
+| **dpk-dashboard** | `update-qa-on-merge.yml` → `deploy-qa-app-dual` (`skip_build`) | `app-dual` | **PR #24** — images on PR; merge bumps Helm only |
 
 Decipher services on `deploy-qa` also promote to GHCR on master push (mirror); QA pods pull from `localhost:30500` per Helm values.
+
+## app-dual variants
+
+| Consumer | Build timing | `deploy-qa-app-dual` mode |
+|----------|--------------|---------------------------|
+| foreman, keepsake | On merge (blue/green) | Full build + Helm (`skip_build: false`) |
+| dpk-dashboard | On PR (`build-and-push.yml`) | Helm only (`skip_build: true`, `image_tag: qa-blue-{short}`) |
 
 ## Migration phases
 
@@ -60,7 +68,7 @@ Decipher services on `deploy-qa` also promote to GHCR on master push (mirror); Q
 | P2 | Done | `deploy-qa.yml` canonical; alias; delete `promote-image-to-ghcr.yml` |
 | P3 | Done | Brain → `deploy-qa`; alias default `deploy_qa_v2: true`; fixes #135–#137, brain #41 |
 | P4 | Done | decipher ×3 → `deploy-qa` + `service_profile: decipher` |
-| P5 | **In progress** | `deploy-qa-app-dual.yml` + `helm_scope: app-stack`; foreman consumer first |
-| P6 | Pending | Retire `build-qa-images-blue-green.yml` after all app-dual consumers migrate |
+| P5 | **Done (consumers)** | `deploy-qa-app-dual.yml` + `skip_build`; foreman #84, keepsake #113, dpk-dashboard #24 merged to master |
+| P6 | Pending | Retire direct `build-qa-images-blue-green.yml` consumer calls; optional retire tier-1 duplicate `update-qa-on-merge.yml` in keepsake-images |
 
 Spec / plan: `keepsake-codev` **0040** (`implementing`).
