@@ -1,31 +1,52 @@
 name: Promote Image to GHCR (Reusable)
 
-# Reusable workflow to promote a local image to GHCR
-# Used to push tested local images to GitHub Container Registry for production use
+# Promote a tested image from the local QA registry (or local daemon) to GHCR.
+# Pair with test-and-build-ai.yml: PR builds to local registry; master merge calls this.
 
 on:
   workflow_call:
     inputs:
       image_name:
-        description: 'Name of the Docker image (e.g., text-decipher)'
+        description: 'Docker image name (e.g., keepsake-brain)'
         required: true
         type: string
+      commit_sha:
+        description: 'Git commit SHA for sha-* tag (defaults to workflow SHA)'
+        required: false
+        type: string
+        default: ''
+      local_registry_host:
+        description: 'QA registry host:port to pull from (e.g., 192.168.86.47:30500). When set, pulls {host}/{image_name}:sha-{short_sha}.'
+        required: false
+        type: string
+        default: ''
       local_image_tag:
-        description: 'Local image tag to promote (e.g., text-decipher:pr-123-abc1234 or text-decipher:sha-abc1234)'
-        required: true
+        description: 'Legacy: local daemon tag (image:tag). Used when local_registry_host is empty.'
+        required: false
         type: string
+        default: ''
       docker_registry:
-        description: 'Docker registry (default: ghcr.io)'
+        description: 'GHCR registry host'
         required: false
         type: string
         default: 'ghcr.io'
+      ghcr_username:
+        description: 'GHCR login user (must own PAT). Defaults to repository_owner.'
+        required: false
+        type: string
+        default: ''
       runner:
-        description: 'Runner type (default: self-hosted)'
+        description: 'Runner label'
         required: false
         type: string
         default: 'self-hosted'
+      push_mutable_tags:
+        description: 'Push latest/master after sha-* (non-fatal if auth expires)'
+        required: false
+        type: boolean
+        default: true
       helm_chart_path:
-        description: 'Path to Helm values file in keepsake-infra to update (optional)'
+        description: 'Optional keepsake-infra Helm values path (updates file only; no git push)'
         required: false
         type: string
         default: ''
@@ -37,123 +58,115 @@ on:
 permissions:
   contents: read
   packages: write
-  pull-requests: write
 
 jobs:
   promote:
     name: Promote Local Image to GHCR
     runs-on: ${{ inputs.runner }}
+    env:
+      GHCR_USER: ${{ inputs.ghcr_username != '' && inputs.ghcr_username || github.repository_owner }}
     steps:
-      - name: Extract image name and tag
-        id: parse_tag
+      - name: Resolve source image and sha tag
+        id: source
         run: |
-          LOCAL_TAG="${{ inputs.local_image_tag }}"
-          IMAGE_NAME=$(echo "$LOCAL_TAG" | cut -d':' -f1)
-          IMAGE_TAG=$(echo "$LOCAL_TAG" | cut -d':' -f2)
-          echo "image_name=${IMAGE_NAME}" >> $GITHUB_OUTPUT
-          echo "image_tag=${IMAGE_TAG}" >> $GITHUB_OUTPUT
-          echo "✅ Parsed local image: ${IMAGE_NAME}:${IMAGE_TAG}"
+          set -euo pipefail
+          FULL_SHA="${{ inputs.commit_sha != '' && inputs.commit_sha || github.sha }}"
+          SHORT_SHA="${FULL_SHA::7}"
+          SHA_TAG="sha-${SHORT_SHA}"
+          IMAGE_NAME="${{ inputs.image_name }}"
 
-      - name: Verify local image exists
-        run: |
-          LOCAL_TAG="${{ inputs.local_image_tag }}"
-          if ! docker image inspect "${LOCAL_TAG}" >/dev/null 2>&1; then
-            echo "::error ::Local image ${LOCAL_TAG} not found. Please ensure the image was built locally."
+          if [ -n "${{ inputs.local_registry_host }}" ]; then
+            SOURCE="${{ inputs.local_registry_host }}/${IMAGE_NAME}:${SHA_TAG}"
+            echo "mode=registry" >> "$GITHUB_OUTPUT"
+          elif [ -n "${{ inputs.local_image_tag }}" ]; then
+            SOURCE="${{ inputs.local_image_tag }}"
+            echo "mode=local" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error ::Provide local_registry_host + commit_sha, or local_image_tag"
             exit 1
           fi
-          echo "✅ Local image found: ${LOCAL_TAG}"
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+          echo "source=${SOURCE}" >> "$GITHUB_OUTPUT"
+          echo "sha_tag=${SHA_TAG}" >> "$GITHUB_OUTPUT"
+          echo "image_name=${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "✅ Source: ${SOURCE} → ${SHA_TAG}"
+
+      - name: Pull or verify source image
+        run: |
+          set -euo pipefail
+          SOURCE="${{ steps.source.outputs.source }}"
+          if [ "${{ steps.source.outputs.mode }}" = "registry" ]; then
+            echo "📥 Pulling ${SOURCE}"
+            docker pull "${SOURCE}"
+          elif ! docker image inspect "${SOURCE}" >/dev/null 2>&1; then
+            echo "::error ::Local image ${SOURCE} not found on runner"
+            exit 1
+          else
+            echo "✅ Local image found: ${SOURCE}"
+          fi
 
       - name: Login to GHCR
         uses: docker/login-action@v3
         with:
           registry: ${{ inputs.docker_registry }}
-          username: ${{ github.actor }}
+          username: ${{ env.GHCR_USER }}
           password: ${{ secrets.PAT_WORKFLOWGITACTION }}
 
-      - name: Extract metadata for GHCR tags
-        id: meta
+      - name: Push required sha tag
+        id: push_sha
         run: |
-          SHORT_SHA=$(echo "${{ inputs.local_image_tag }}" | grep -oE '[a-f0-9]{7}$' || echo "")
-          if [ -z "$SHORT_SHA" ]; then
-            # Try to extract from tag (e.g., pr-123-abc1234 or sha-abc1234)
-            SHORT_SHA=$(echo "${{ inputs.local_image_tag }}" | grep -oE '[a-f0-9]{7}' | head -1 || echo "")
-          fi
-          
-          if [ -n "$SHORT_SHA" ]; then
-            echo "sha_tag=sha-${SHORT_SHA}" >> $GITHUB_OUTPUT
-            echo "latest_tag=latest" >> $GITHUB_OUTPUT
-            echo "✅ Will tag as: sha-${SHORT_SHA} and latest"
-          else
-            echo "⚠️  Could not extract SHA from tag, will use tag as-is"
-            echo "sha_tag=${{ inputs.local_image_tag }}" >> $GITHUB_OUTPUT
-          fi
+          set -euo pipefail
+          SOURCE="${{ steps.source.outputs.source }}"
+          SHA_TAG="${{ steps.source.outputs.sha_tag }}"
+          IMAGE_REPO="${{ inputs.docker_registry }}/${{ github.repository_owner }}/${{ steps.source.outputs.image_name }}"
+          TARGET="${IMAGE_REPO}:${SHA_TAG}"
 
-      - name: Tag and push to GHCR
+          docker tag "${SOURCE}" "${TARGET}"
+          docker push "${TARGET}"
+          echo "✅ Pushed ${TARGET}"
+          echo "image_repo=${IMAGE_REPO}" >> "$GITHUB_OUTPUT"
+
+      - name: Login to GHCR (refresh before mutable tags)
+        if: inputs.push_mutable_tags && github.ref == 'refs/heads/master'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ inputs.docker_registry }}
+          username: ${{ env.GHCR_USER }}
+          password: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+      - name: Push mutable tags (optional)
+        if: inputs.push_mutable_tags && github.ref == 'refs/heads/master'
+        continue-on-error: true
         run: |
-          LOCAL_TAG="${{ inputs.local_image_tag }}"
-          IMAGE_REPO="${{ inputs.docker_registry }}/${{ github.repository_owner }}/${{ steps.parse_tag.outputs.image_name }}"
-          
-          # Tag with SHA
-          SHA_TAG="${IMAGE_REPO}:${{ steps.meta.outputs.sha_tag }}"
-          echo "🏷️  Tagging as: ${SHA_TAG}"
-          docker tag "${LOCAL_TAG}" "${SHA_TAG}"
-          docker push "${SHA_TAG}"
-          
-          # Tag as latest (if master branch)
-          if [ "${{ github.ref }}" = "refs/heads/master" ]; then
-            LATEST_TAG="${IMAGE_REPO}:latest"
-            echo "🏷️  Tagging as: ${LATEST_TAG}"
-            docker tag "${LOCAL_TAG}" "${LATEST_TAG}"
-            docker push "${LATEST_TAG}"
-          fi
-          
-          echo "✅ Successfully pushed to GHCR"
-          echo "   ${SHA_TAG}"
-          if [ "${{ github.ref }}" = "refs/heads/master" ]; then
-            echo "   ${LATEST_TAG}"
-          fi
+          set -uo pipefail
+          SOURCE="${{ steps.source.outputs.source }}"
+          IMAGE_REPO="${{ steps.push_sha.outputs.image_repo }}"
+          SHA_TAG="${{ steps.source.outputs.sha_tag }}"
 
-      - name: Update Helm chart (if path provided)
+          for tag in latest master; do
+            docker tag "${SOURCE}" "${IMAGE_REPO}:${tag}"
+            if docker push "${IMAGE_REPO}:${tag}"; then
+              echo "✅ Pushed ${IMAGE_REPO}:${tag}"
+            else
+              echo "::warning title=Optional GHCR tag push failed::${IMAGE_REPO}:${tag} (helm uses ${SHA_TAG})"
+            fi
+          done
+
+      - name: Update Helm chart file (optional, no commit)
         if: inputs.helm_chart_path != ''
         env:
           HELM_VALUES_PATH: ${{ inputs.helm_chart_path }}
-          IMAGE_REPO: ${{ inputs.docker_registry }}/${{ github.repository_owner }}/${{ steps.parse_tag.outputs.image_name }}
-          SHA_TAG: ${{ steps.meta.outputs.sha_tag }}
+          IMAGE_REPO: ${{ steps.push_sha.outputs.image_repo }}
+          SHA_TAG: ${{ steps.source.outputs.sha_tag }}
         run: |
-          # Checkout keepsake-infra
-          git clone --depth 1 https://github.com/${{ github.repository_owner }}/keepsake-infra.git infra || true
+          set -euo pipefail
+          git clone --depth 1 "https://x-access-token:${{ secrets.PAT_WORKFLOWGITACTION }}@github.com/${{ github.repository_owner }}/keepsake-infra.git" infra
           cd infra
-          
-          # Install yq
-          curl -sSL https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 -o yq
-          chmod +x yq
-          mkdir -p ~/.local/bin
-          mv yq ~/.local/bin/yq
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
-          
-          # Update Helm values
           VALUES="$HELM_VALUES_PATH"
           test -f "$VALUES"
-          
-          # Update image repository and tag
-          if yq e '.image.repository' "$VALUES" >/dev/null 2>&1; then
-            yq -i ".image.repository = \"${IMAGE_REPO}\"" "$VALUES"
-            yq -i ".image.tag = \"${SHA_TAG}\"" "$VALUES"
-          elif yq e '.image.tag' "$VALUES" >/dev/null 2>&1; then
-            yq -i ".image.repository = \"${IMAGE_REPO}\"" "$VALUES"
-            yq -i ".image.tag = \"${SHA_TAG}\"" "$VALUES"
-          else
-            echo "::error ::No known image fields in $VALUES"
-            exit 1
-          fi
-          
-          # Set pullPolicy to Always for GHCR images
+          curl -sSL https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 -o yq
+          chmod +x yq
+          yq -i ".image.repository = \"${IMAGE_REPO}\"" "$VALUES"
+          yq -i ".image.tag = \"${SHA_TAG}\"" "$VALUES"
           yq -i '.image.pullPolicy = "Always"' "$VALUES" || true
-          
-          echo "✅ Updated Helm values:"
-          echo "   repository: ${IMAGE_REPO}"
-          echo "   tag: ${SHA_TAG}"
-          echo "   pullPolicy: Always"
+          echo "✅ Updated ${VALUES} (not committed — caller should commit or use create-infra-pr)"
