@@ -38,17 +38,31 @@ The planned second step was **`promote-image-to-ghcr.yml`** — **deprecated, un
 | **Local + GHCR promote (langgraph)** | keepsake-brain | `test-and-build-ai.yml` + inline job in `keepsake-brain/ci.yml` | `ghcr.io/.../keepsake-brain:sha-*` | Yes (brain-specific) |
 | **Direct GHCR (apps)** | keepsake, foreman, dpk-dashboard | `build-qa-images-blue-green.yml` | `ghcr.io/...:qa-blue-{sha}` | Yes |
 
-## Target: consistent deployment
+## Target: workflow library + one deployment pattern (Spec 0040)
 
-Goal: one understandable path — build → test → promote to GHCR → bump keepsake-infra — without an hour-long merge cycle.
+**Goal:** `keepsake-images` hosts **many reusable workflows** (tier 1) that orchestrators (tier 2) compose. Every container repo uses the **same phase pattern**; consumers call `deploy-qa.yml` with a `service_profile`.
 
-**Not done yet.** Options to decide:
+```
+Tier 1 (atoms):  promote-local-to-ghcr, update-helm-values-qa, configure-pypi-for-uv, …
+Tier 2 (compose): deploy-qa.yml  ← container QA orchestrator
+Tier 3 (thin):    consumer ci.yml → workflow_call only
+```
 
-- Extend `test-and-build-ai` master merge with a fast promote job (pull local `30500`, push GHCR `sha-*`, like langgraph).
-- Or align langgraph charts to `localhost:30500` and drop GHCR for all AI services.
-- Or adopt `build-qa-images-blue-green` pattern only where full rebuild+GHCR is acceptable.
+Shared pattern:
 
-Until then: treat **local registry as QA source of truth** for media; **GHCR as optional/manual**, not merge-gated.
+```
+test → build → push-local → promote-ghcr (master) → update-helm PR (master)
+```
+
+| Profile | Services | QA pulls from |
+|---------|----------|---------------|
+| `decipher` | text/image/video-decipher | `localhost:30500` |
+| `brain` | keepsake-brain | GHCR `sha-*` |
+| `app-dual` | keepsake, foreman, dpk-dashboard | GHCR `qa-blue-{sha}` (same tags; legacy orchestrator retired after P5 parity) |
+
+**Spec:** keepsake-codev [0040-unified-qa-image-deploy.md](https://github.com/dpkimball/keepsake-codev/blob/master/specs/0040-unified-qa-image-deploy.md).
+
+Until implemented: treat **local registry as QA source of truth** for media; **GHCR is optional/manual**, not merge-gated.
 
 ## Related docs
 
