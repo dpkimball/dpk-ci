@@ -48,8 +48,8 @@ Profile is auto-detected when `service_profile` input is empty:
 | **text-decipher** | `test-and-build.yml` → `deploy-qa` | `decipher` | **Live** — `localhost:30500/text-decipher:sha-0645f88` (infra merged) |
 | **image-decipher** | `test-and-build.yml` → `deploy-qa` | `decipher` | **Live** — `localhost:30500/image-decipher:sha-2a7b53d` |
 | **video-decipher** | `test-and-build.yml` → `deploy-qa` | `decipher` | **Live** — `localhost:30500/video-decipher:sha-873e539` |
-| **foreman / keepsake** | `update-qa-on-merge*.yml` → `deploy-qa-app-dual` | `app-dual` | **Live on master** — next merge opens infra PR via app-stack |
-| **dpk-dashboard** | `update-qa-on-merge.yml` → `deploy-qa-app-dual` (`skip_build`) | `app-dual` | **PR #24** — images on PR; merge bumps Helm only |
+| **foreman / keepsake** | `update-qa-on-merge*.yml` → `deploy-qa-app-dual` | `app-dual` | **Live** — infra `qa-blue-1aea274` / `qa-blue-725042b` merged |
+| **dpk-dashboard** | `update-qa-on-merge.yml` → `deploy-qa-app-dual` (`skip_build`) | `app-dual` | **Live** — Helm-only on merge (#24) |
 
 Decipher services on `deploy-qa` also promote to GHCR on master push (mirror); QA pods pull from `localhost:30500` per Helm values.
 
@@ -68,7 +68,7 @@ Decipher services on `deploy-qa` also promote to GHCR on master push (mirror); Q
 | P2 | Done | `deploy-qa.yml` canonical; alias; delete `promote-image-to-ghcr.yml` |
 | P3 | Done | Brain → `deploy-qa`; alias default `deploy_qa_v2: true`; fixes #135–#137, brain #41 |
 | P4 | Done | decipher ×3 → `deploy-qa` + `service_profile: decipher` |
-| P5 | **Done (consumers)** | `deploy-qa-app-dual.yml` + `skip_build`; foreman #84, keepsake #113, dpk-dashboard #24 merged to master |
-| P6 | Pending | Retire direct `build-qa-images-blue-green.yml` consumer calls; optional retire tier-1 duplicate `update-qa-on-merge.yml` in keepsake-images |
+| P5 | Done | `deploy-qa-app-dual.yml` + `skip_build`; foreman, keepsake, dpk-dashboard on master |
+| P6 | Done | Deleted `update-qa-on-merge.yml`, `create-infra-pr.yml`; `build-qa-images-blue-green` is tier-1 build-only |
 
-Spec / plan: `keepsake-codev` **0040** (`implementing`).
+Spec / plan: `keepsake-codev` **0040** (`integrated`).

@@ -6,15 +6,20 @@ Workflows are organized in three tiers. Consumers call tier-2 orchestrators only
 
 | Tier | Role | Files |
 |------|------|-------|
-| 1 — Atomic helpers | Single-responsibility steps; not called by consumers | `promote-local-to-ghcr.yml`, `update-helm-values-qa.yml` |
-| 2 — Orchestrators | Compose tier-1 helpers; consumers call these | `deploy-qa.yml` *(canonical)*, `test-and-build-ai.yml` *(alias — `deploy_qa_v2: false` default)*, `test-build-publish-python-package.yml`, `build-qa-images-blue-green.yml` *(legacy — P5)* |
+| 1 — Atomic helpers | Single-responsibility steps; not called by consumers for Helm | `promote-local-to-ghcr.yml`, `update-helm-values-qa.yml`, `build-qa-images-blue-green.yml` *(dual-image build only)* |
+| 2 — Orchestrators | Compose tier-1 helpers; consumers call these | `deploy-qa.yml` *(canonical)*, `deploy-qa-app-dual.yml` *(app stacks)*, `test-and-build-ai.yml` *(alias — `deploy_qa_v2: false` default)*, `test-build-publish-python-package.yml` |
 | 3 — Consumer workflows | Thin `workflow_call` + project-specific inputs | each app's `ci.yml` |
 
 ```
-consumer ci.yml
-    └── deploy-qa.yml  (tier 2, orchestrator — P2+)
+consumer ci.yml / update-qa-on-merge*.yml
+    └── deploy-qa.yml  (tier 2 — single image)
             ├── promote-local-to-ghcr.yml  (tier 1)
-            └── update-helm-values-qa.yml  (tier 1)
+            └── update-helm-values-qa.yml  (tier 1, helm_scope: single-image)
+
+consumer update-qa-on-merge*.yml
+    └── deploy-qa-app-dual.yml  (tier 2 — backend + frontend)
+            ├── build-qa-images-blue-green.yml  (tier 1, unless skip_build)
+            └── update-helm-values-qa.yml  (tier 1, helm_scope: app-stack)
 ```
 
 See `docs/deployment/qa-image-lifecycle.md` for the end-to-end QA image lifecycle.
@@ -105,6 +110,38 @@ jobs:
 ### 2. `deploy-qa.yml` *(canonical — use this for new consumers)*
 
 Canonical QA orchestrator. `deploy_qa_v2: true` by default. New consumers should call this directly. See usage example under `test-and-build-ai.yml`; replace `test-and-build-ai.yml` with `deploy-qa.yml` and drop `deploy_qa_v2`.
+
+---
+
+### 2b. `deploy-qa-app-dual.yml` *(app stacks — foreman, keepsake, dpk-dashboard)*
+
+Tier-2 orchestrator for backend + frontend QA apps. Composes `build-qa-images-blue-green` (unless `skip_build: true`) + `update-helm-values-qa` with `helm_scope: app-stack`.
+
+**Usage (merge deploy — foreman / keepsake):**
+```yaml
+jobs:
+  deploy-qa:
+    uses: dpkimball/keepsake-images/.github/workflows/deploy-qa-app-dual.yml@master
+    with:
+      stack_name: keepsake
+      backend_image_name: keepsake-backend
+      frontend_image_name: keepsake-frontend
+      backend_chart_path: charts/keepsake-backend/values-qa.yaml
+      frontend_chart_path: charts/keepsake-frontend/values-qa.yaml
+      prestart_chart_path: charts/keepsake-prestart/values-qa.yaml
+    secrets:
+      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
+```
+
+**Usage (Helm-only — dpk-dashboard, images built on PR):**
+```yaml
+    with:
+      stack_name: dpk-dashboard
+      skip_build: true
+      image_tag: qa-blue-abc1234
+      branch_slug: abc1234
+      # ... chart paths and image names
+```
 
 ---
 
@@ -234,9 +271,9 @@ jobs:
 
 ---
 
-### 3. `build-qa-images-blue-green.yml`
+### 4. `build-qa-images-blue-green.yml` *(tier 1 — dual-image build; do not use for Helm)*
 
-**Comprehensive workflow** for building Docker images with blue/green deployment support. Creates images tagged for QA environments: `qa-blue`, `qa-green`, `qa-latest`. Used by `keepsake`, `dpk-dashboard`, and other services that need blue/green deployments.
+**Tier-1 build helper** for backend + frontend QA images with blue/green tags (`qa-blue-{sha}`, etc.). Prefer calling via `deploy-qa-app-dual.yml` on merge; PR workflows may call directly through `_build-qa-images.yml`.
 
 **Usage:**
 ```yaml
@@ -324,84 +361,6 @@ jobs:
 
 ---
 
-### 4. `create-infra-pr.yml`
-
-**Reusable workflow** for creating PRs in `keepsake-infra` to update Helm values files. Used by PR workflows (like `keepsake` PR CI) and can replace direct commit approaches (like `dpk`).
-
-**Usage:**
-```yaml
-jobs:
-  infra-pr:
-    needs: e2e
-    if: success()
-    uses: dpkimball/keepsake-images/.github/workflows/create-infra-pr.yml@master
-    with:
-      backend_image_tag: pr-123-abc1234
-      frontend_image_tag: pr-123-abc1234
-      backend_image_repo: ghcr.io/dpkimball/keepsake-backend
-      frontend_image_repo: ghcr.io/dpkimball/keepsake-frontend
-      backend_chart_path: charts/keepsake-backend/values-qa.yaml
-      frontend_chart_path: charts/keepsake-frontend/values-qa.yaml
-      prestart_chart_path: charts/keepsake-prestart/values-qa.yaml
-      pr_title: "QA: bump backend/frontend to pr-123-abc1234 (PR #123)"
-      pr_branch: chore/qa-bump-123-abc1234
-      pr_labels: qa,automation
-      source_pr_number: "123"
-      source_sha: abc1234
-    secrets:
-      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
-```
-
-**Inputs:**
-- `backend_image_tag` (required): Backend image tag
-- `frontend_image_tag` (required): Frontend image tag
-- `prestart_image_tag` (optional): Prestart image tag (defaults to backend tag)
-- `backend_image_repo` (required): Backend image repository
-- `frontend_image_repo` (required): Frontend image repository
-- `backend_chart_path` (required): Path to backend Helm values file
-- `frontend_chart_path` (required): Path to frontend Helm values file
-- `prestart_chart_path` (optional): Path to prestart Helm values file
-- `pr_title` (required): PR title
-- `pr_body` (optional): PR body (auto-generated if not provided)
-- `pr_branch` (required): Branch name for the PR
-- `pr_labels` (optional): Comma-separated PR labels (default: `qa,automation`)
-- `commit_message` (optional): Commit message (auto-generated if not provided)
-- `source_pr_number` (optional): Source PR number (for PR workflows)
-- `source_sha` (optional): Source commit SHA
-- `source_repo` (optional): Source repository (default: `github.repository`)
-
-**Features:**
-- Automatically updates Helm values files with new image tags
-- Supports multiple chart formats (tag on same line or separate lines)
-- Auto-generates PR body and commit message if not provided
-- Validates PAT token before attempting operations
-- Creates PRs in `keepsake-infra` repository
-
-**Secrets:**
-- `PAT_WORKFLOWGITACTION` (required): GitHub token for creating PRs
-
-**Example for dpk (replacing direct commit):**
-```yaml
-jobs:
-  update-helm-values:
-    needs: build-and-push
-    uses: dpkimball/keepsake-images/.github/workflows/create-infra-pr.yml@master
-    with:
-      backend_image_tag: sha-${{ needs.build-and-push.outputs.short }}
-      frontend_image_tag: sha-${{ needs.build-and-push.outputs.short }}
-      backend_image_repo: ghcr.io/dpkimball/dpk
-      frontend_image_repo: ghcr.io/dpkimball/dpk
-      backend_chart_path: charts/dpk/values-qa.yaml
-      frontend_chart_path: charts/dpk/values-qa.yaml
-      pr_title: "🤖 QA: Update dpk image to sha-${{ needs.build-and-push.outputs.short }}"
-      pr_branch: ci/dpk-update-${{ needs.build-and-push.outputs.short }}
-      source_sha: ${{ github.sha }}
-    secrets:
-      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
-```
-
----
-
 ## Contributing
 
 When adding new reusable workflows:
@@ -428,7 +387,7 @@ Pulls a local-registry image by SHA tag, pushes the required `sha-{short_sha}` t
 
 #### `update-helm-values-qa.yml`
 
-Updates `.image.repository`, `.image.tag`, `.image.pullPolicy` in a keepsake-infra Helm values file and opens a PR via `peter-evans/create-pull-request@v6`. P1 scope: `helm_scope: single-image`. P5 will add `app-stack` (multi-chart) and absorb `update-qa-on-merge.yml` / `create-infra-pr.yml`.
+Updates Helm values in keepsake-infra and opens a PR via `peter-evans/create-pull-request@v6`. Supports `helm_scope: single-image` (decipher, brain) and `helm_scope: app-stack` (foreman, keepsake, dpk-dashboard via `deploy-qa-app-dual`).
 
 **Inputs:** `helm_chart_path` (required), `image_repository` (required), `image_tag` (required), `service_name` (required), `runner`
 
