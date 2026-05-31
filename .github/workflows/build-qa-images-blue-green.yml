@@ -4,6 +4,9 @@ name: Build QA Images (Blue/Green) - Reusable
 # Creates images tagged for QA environments: qa-blue, qa-green, qa-latest
 #
 # Used by: keepsake, dpk-dashboard, and other services that need blue/green deployments
+#
+# LEGACY: migrate to deploy-qa.yml with helm_scope: app-dual (spec 0040 P5).
+# Will be retired when app-stack Helm mode absorbs update-qa-on-merge + create-infra-pr.
 
 on:
   workflow_call:

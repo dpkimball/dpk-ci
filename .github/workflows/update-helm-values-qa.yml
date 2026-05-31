@@ -1,0 +1,102 @@
+name: Update Helm Values QA (Tier 1)
+
+# Tier-1 reusable — called by deploy-qa.yml / test-and-build-ai.yml only.
+# helm_scope: single-image (P1). app-stack mode (multi-chart) planned for P5.
+# Consolidation target: update-qa-on-merge.yml and create-infra-pr.yml are absorbed in P5.
+# Do not call directly from consumer repos.
+# Spec: keepsake-codev/specs/0040-unified-qa-image-deploy.md
+
+on:
+  workflow_call:
+    inputs:
+      helm_chart_path:
+        description: 'Path to Helm values file in keepsake-infra (e.g. charts/dagster-text-decipher/values-qa.yaml)'
+        required: true
+        type: string
+      image_repository:
+        description: 'Full image repository without tag (e.g. localhost:30500/text-decipher or ghcr.io/owner/keepsake-brain)'
+        required: true
+        type: string
+      image_tag:
+        description: 'Image tag to set (e.g. sha-abc1234)'
+        required: true
+        type: string
+      service_name:
+        description: 'Service identifier used in PR branch and title (e.g. text-decipher)'
+        required: true
+        type: string
+      runner:
+        description: 'Runner label'
+        required: false
+        type: string
+        default: 'ubuntu-latest'
+    secrets:
+      PAT_WORKFLOWGITACTION:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  update-helm:
+    name: Helm PR — ${{ inputs.service_name }} → ${{ inputs.image_tag }}
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Checkout keepsake-infra
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/keepsake-infra
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          path: infra
+
+      - name: Install yq
+        run: |
+          curl -sSL https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 -o yq
+          chmod +x yq && sudo mv yq /usr/local/bin/yq
+
+      - name: Update image fields
+        working-directory: infra
+        env:
+          VALUES: ${{ inputs.helm_chart_path }}
+          REPO: ${{ inputs.image_repository }}
+          TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          test -f "$VALUES"
+          if yq e '.image.repository' "$VALUES" >/dev/null 2>&1; then
+            yq -i '.image.repository = env(REPO)' "$VALUES"
+            yq -i '.image.tag = env(TAG)' "$VALUES"
+          elif yq e '.image.tag' "$VALUES" >/dev/null 2>&1; then
+            yq -i '.image.repository = env(REPO)' "$VALUES"
+            yq -i '.image.tag = env(TAG)' "$VALUES"
+          else
+            echo "::error ::No .image.repository or .image.tag in $VALUES"
+            exit 1
+          fi
+          yq -i '.image.pullPolicy = "Always"' "$VALUES" || true
+          echo "✅ Updated $VALUES: repository=${REPO} tag=${TAG} pullPolicy=Always"
+
+      - name: Create PR in keepsake-infra
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          path: infra
+          commit-message: "ci(${{ inputs.service_name }}): update image to ${{ inputs.image_tag }}"
+          branch: "ci/${{ inputs.service_name }}-${{ inputs.image_tag }}"
+          title: "ci(${{ inputs.service_name }}): update image to ${{ inputs.image_tag }}"
+          body: |
+            Automated Helm values update for **${{ inputs.service_name }}**.
+
+            | Field | Value |
+            |-------|-------|
+            | Repository | `${{ inputs.image_repository }}` |
+            | Tag | `${{ inputs.image_tag }}` |
+            | Values file | `${{ inputs.helm_chart_path }}` |
+
+            Triggered by: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          labels: automated
+          delete-branch: true

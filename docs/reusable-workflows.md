@@ -1,5 +1,26 @@
 # Reusable Workflows Documentation
 
+## Workflow Library (spec 0040)
+
+Workflows are organized in three tiers. Consumers call tier-2 orchestrators only.
+
+| Tier | Role | Files |
+|------|------|-------|
+| 1 — Atomic helpers | Single-responsibility steps; not called by consumers | `promote-local-to-ghcr.yml`, `update-helm-values-qa.yml` |
+| 2 — Orchestrators | Compose tier-1 helpers; consumers call these | `deploy-qa.yml` *(canonical)*, `test-and-build-ai.yml` *(alias — `deploy_qa_v2: false` default)*, `test-build-publish-python-package.yml`, `build-qa-images-blue-green.yml` *(legacy — P5)* |
+| 3 — Consumer workflows | Thin `workflow_call` + project-specific inputs | each app's `ci.yml` |
+
+```
+consumer ci.yml
+    └── deploy-qa.yml  (tier 2, orchestrator — P2+)
+            ├── promote-local-to-ghcr.yml  (tier 1)
+            └── update-helm-values-qa.yml  (tier 1)
+```
+
+See `docs/deployment/qa-image-lifecycle.md` for the end-to-end QA image lifecycle.
+
+---
+
 ## Overview
 
 The `keepsake-images` repository provides comprehensive reusable GitHub Actions workflows that all Keepsake repos can use via `workflow_call`. These workflows combine multiple steps (test, build, publish) into single reusable workflows, eliminating duplication and ensuring consistent CI/CD patterns across the ecosystem.
@@ -81,7 +102,15 @@ jobs:
 
 ---
 
-### 2. `test-and-build-ai.yml`
+### 2. `deploy-qa.yml` *(canonical — use this for new consumers)*
+
+Canonical QA orchestrator. `deploy_qa_v2: true` by default. New consumers should call this directly. See usage example under `test-and-build-ai.yml`; replace `test-and-build-ai.yml` with `deploy-qa.yml` and drop `deploy_qa_v2`.
+
+---
+
+### 3. `test-and-build-ai.yml` *(alias — existing callers; `deploy_qa_v2: false` default)*
+
+> Thin alias for `deploy-qa.yml`. Existing callers continue working unchanged. The `deploy_qa_v2` default flips to `true` in the P3 release window (paired with keepsake-brain migration).
 
 **Comprehensive workflow** for AI modules that combines testing and Docker image building. Used by `image-ai`, `audio-ai`, `video-ai`, `text-ai`, and other AI modules.
 
@@ -115,6 +144,11 @@ jobs:
 - `docker_registry` (optional): Docker registry (default: `ghcr.io`)
 - `runner` (optional): Runner type (default: `self-hosted`)
 - `setup_test_dependencies_action` (optional): Path to custom setup action for test dependencies (e.g., `./.github/actions/setup-test-dependencies`)
+- `helm_chart_path` (optional): Path to Helm values file in keepsake-infra. If set, creates an infra PR on master push.
+- `deploy_qa_v2` (optional, default `false`): Enable v2 promote + extracted Helm (spec 0040). Set `true` to opt in.
+- `service_profile` (optional): `decipher` | `brain` | `app-single`. Auto-detected when empty.
+- `promote_to_ghcr` (optional, default `true`): Push sha + mutable tags to GHCR on master push (v2 only).
+- `ghcr_image_name` (optional): Override GHCR package name when it differs from `image_name` (v2 only).
 
 **Jobs:**
 - `test`: Runs tests with pytest, generates coverage
@@ -377,6 +411,26 @@ When adding new reusable workflows:
 3. Add examples
 4. Update requirements-gathering.md if needed
 5. Test with at least one consuming repo
+
+---
+
+---
+
+### Tier-1 helpers (do not call from consumer repos)
+
+#### `promote-local-to-ghcr.yml`
+
+Pulls a local-registry image by SHA tag, pushes the required `sha-{short_sha}` tag to GHCR (hard fail on error), then pushes mutable `latest` + branch tags with `continue-on-error`. Called by orchestrators only.
+
+**Inputs:** `image_name` (required), `short_sha` (required), `local_registry`, `ghcr_repository`, `promote_tag`, `push_mutable_tags`, `runner`
+
+**Outputs:** `ghcr_tag`, `promote_succeeded`
+
+#### `update-helm-values-qa.yml`
+
+Updates `.image.repository`, `.image.tag`, `.image.pullPolicy` in a keepsake-infra Helm values file and opens a PR via `peter-evans/create-pull-request@v6`. P1 scope: `helm_scope: single-image`. P5 will add `app-stack` (multi-chart) and absorb `update-qa-on-merge.yml` / `create-infra-pr.yml`.
+
+**Inputs:** `helm_chart_path` (required), `image_repository` (required), `image_tag` (required), `service_name` (required), `runner`
 
 ---
 
