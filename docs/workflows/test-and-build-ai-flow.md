@@ -167,10 +167,11 @@ When ready to promote local image to GHCR:
 - **Location**: Local Docker daemon on self-hosted runner (QA box)
 
 ### When Images Are Pushed to GHCR
-- **Only during promotion** - separate workflow (`promote-image-to-ghcr.yml`)
-- **Triggered manually** when ready to promote tested local image
-- **Takes local image** and pushes to GHCR with proper tags
-- **Time: ~2-5 minutes** (just push, no build)
+
+- **Dagster media (decipher):** **Not automated on merge.** QA uses local registry only (`localhost:30500` in keepsake-infra `values-qa.yaml`).
+- **Planned but unused:** `promote-image-to-ghcr.yml` was meant as a manual second step — **deprecated** (no production caller). See [qa-image-lifecycle.md](../deployment/qa-image-lifecycle.md).
+- **Langgraph:** GHCR push is inline in `keepsake-brain/.github/workflows/ci.yml` after local build (exception).
+- **Keepsake / Foreman apps:** `build-qa-images-blue-green.yml` pushes to GHCR on merge (`qa-blue-{sha}`).
 
 ### When Helm Chart PRs Are Created
 - **On push to master** (if `helm_chart_path` provided)
@@ -201,9 +202,13 @@ When ready to promote local image to GHCR:
 6. **Async Helm Updates**: Helm chart PR creation doesn't block build completion
 7. **Consistent with DEV**: Same local-first pattern as DEV environment
 
-## Promotion Workflow
+## Promotion Workflow (deprecated)
 
-The `promote-image-to-ghcr.yml` reusable workflow can be called to promote a tested local image to GHCR:
+> **`promote-image-to-ghcr.yml` is deprecated (2026-05-31).** No repo calls it. Media QA stays on local registry; GHCR after local was design intent only. See [qa-image-lifecycle.md](../deployment/qa-image-lifecycle.md).
+
+Do **not** wire new workflows to `promote-image-to-ghcr.yml`. When a unified promote step exists, it will replace this file.
+
+<!-- Historical example (do not use):
 
 ```yaml
 jobs:
@@ -217,9 +222,5 @@ jobs:
       PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
 ```
 
-This workflow:
-1. Verifies local image exists
-2. Tags and pushes to GHCR
-3. Optionally updates Helm chart to use GHCR image
-4. Creates PR in `keepsake-infra` with GHCR image reference
+-->
 

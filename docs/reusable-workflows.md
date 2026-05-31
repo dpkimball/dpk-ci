@@ -4,6 +4,8 @@
 
 The `keepsake-images` repository provides comprehensive reusable GitHub Actions workflows that all Keepsake repos can use via `workflow_call`. These workflows combine multiple steps (test, build, publish) into single reusable workflows, eliminating duplication and ensuring consistent CI/CD patterns across the ecosystem.
 
+**QA image paths (local vs GHCR):** [deployment/qa-image-lifecycle.md](deployment/qa-image-lifecycle.md)
+
 ## Available Workflows
 
 ### 1. `test-build-publish-python-package.yml`
