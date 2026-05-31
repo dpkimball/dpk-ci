@@ -32,7 +32,12 @@ on:
         required: false
         type: string
         default: './frontend'
-      
+      frontend_dockerfile:
+        description: 'Frontend Dockerfile path (default: $frontend_context/Dockerfile)'
+        required: false
+        type: string
+        default: ''
+
       # Environment selection
       environment:
         description: 'QA Environment (blue, green, or both)'
@@ -323,6 +328,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ${{ inputs.frontend_context }}
+          file: ${{ inputs.frontend_dockerfile != '' && inputs.frontend_dockerfile || format('{0}/Dockerfile', inputs.frontend_context) }}
           platforms: linux/amd64
           push: true
           tags: ${{ steps.full-tags.outputs.frontend }}
@@ -353,6 +359,7 @@ jobs:
         id: frontend-test-base
         with:
           context: ${{ inputs.frontend_context }}
+          file: ${{ inputs.frontend_dockerfile != '' && inputs.frontend_dockerfile || format('{0}/Dockerfile', inputs.frontend_context) }}
           platforms: linux/amd64
           push: true
           tags: ${{ steps.frontend-test-base-tag.outputs.tag }}
