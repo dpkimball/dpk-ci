@@ -1,19 +1,18 @@
 # Base image: Contains all dependencies but no code
-# This image is rebuilt only when package.json changes, not on code changes
+# This image is rebuilt only when package.json/bun.lock changes, not on code changes
 # This significantly speeds up local development builds
 
-FROM node:20 AS base
+FROM oven/bun:1 AS base
 
 WORKDIR /app
 
 # Copy only package files (triggers rebuild only when dependencies change)
-COPY package*.json /app/
+COPY package.json bun.lock /app/
 
 # Install all dependencies (including dev dependencies for testing)
-RUN npm ci
+RUN bun install --frozen-lockfile
 
 # Install Playwright browsers (for test image)
-RUN npx playwright install --with-deps || true
+RUN bunx playwright install --with-deps || true
 
 # This stage will be used by both production and test images
-
