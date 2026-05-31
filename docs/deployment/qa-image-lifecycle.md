@@ -48,6 +48,7 @@ Profile is auto-detected when `service_profile` input is empty:
 | **text-decipher** | `test-and-build.yml` → `deploy-qa` | `decipher` | **Live** — `localhost:30500/text-decipher:sha-0645f88` (infra merged) |
 | **image-decipher** | `test-and-build.yml` → `deploy-qa` | `decipher` | **Live** — `localhost:30500/image-decipher:sha-2a7b53d` |
 | **video-decipher** | `test-and-build.yml` → `deploy-qa` | `decipher` | **Live** — `localhost:30500/video-decipher:sha-873e539` |
+| **keepsake-image-sd** | `docker-build.yml` → `deploy-qa` | `app-single` | **Live** — `charts/keepsake-sd-api/values-qa.yaml` (package CI separate: `test-build-publish-python-package`) |
 | **foreman / keepsake** | `update-qa-on-merge*.yml` → `deploy-qa-app-dual` | `app-dual` | **Live** — infra `qa-blue-1aea274` / `qa-blue-725042b` merged |
 | **dpk-dashboard** | `update-qa-on-merge.yml` → `deploy-qa-app-dual` (`skip_build`) | `app-dual` | **Live** — Helm-only on merge (#24) |
 
