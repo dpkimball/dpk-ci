@@ -108,10 +108,13 @@ on:
         required: true
       PAT_WORKFLOWGITACTION:
         required: true
+      HUGGINGFACE_HUB_TOKEN:
+        required: false
 
 permissions:
   contents: read
   packages: write
+  pull-requests: write
 
 jobs:
   test:
@@ -466,6 +469,9 @@ jobs:
       github.event_name == 'push' &&
       github.ref == 'refs/heads/master' &&
       inputs.promote_to_ghcr == true
+    permissions:
+      contents: read
+      packages: write
     uses: dpkimball/keepsake-images/.github/workflows/promote-local-to-ghcr.yml@master
     with:
       image_name: ${{ inputs.image_name }}
@@ -485,6 +491,9 @@ jobs:
       github.ref == 'refs/heads/master' &&
       inputs.service_profile != 'decipher' &&
       !(inputs.service_profile == '' && contains(inputs.helm_chart_path, 'decipher'))
+    permissions:
+      contents: read
+      pull-requests: write
     uses: dpkimball/keepsake-images/.github/workflows/update-helm-values-qa.yml@master
     with:
       helm_chart_path: ${{ inputs.helm_chart_path }}
@@ -504,6 +513,9 @@ jobs:
       github.event_name == 'push' &&
       github.ref == 'refs/heads/master' &&
       (inputs.service_profile == 'decipher' || (inputs.service_profile == '' && contains(inputs.helm_chart_path, 'decipher')))
+    permissions:
+      contents: read
+      pull-requests: write
     uses: dpkimball/keepsake-images/.github/workflows/update-helm-values-qa.yml@master
     with:
       helm_chart_path: ${{ inputs.helm_chart_path }}
