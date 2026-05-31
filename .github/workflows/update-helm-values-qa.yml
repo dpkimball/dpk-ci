@@ -42,7 +42,6 @@ jobs:
     name: Helm PR — ${{ inputs.service_name }} → ${{ inputs.image_tag }}
     runs-on: ${{ inputs.runner }}
     permissions:
-      contents: write
       pull-requests: write
 
     steps:

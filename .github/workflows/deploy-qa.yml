@@ -376,7 +376,6 @@ jobs:
     runs-on: ${{ inputs.runner }}
     if: inputs.helm_chart_path != '' && inputs.deploy_qa_v2 != true
     permissions:
-      contents: write
       pull-requests: write
     env:
       HELM_VALUES_PATH: ${{ inputs.helm_chart_path }}
