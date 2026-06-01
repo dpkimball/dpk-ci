@@ -109,6 +109,11 @@ on:
       PRIVATE_PYPI_PASSWORD:
         required: false
 
+    outputs:
+      short:
+        description: 'Short SHA of the built commit'
+        value: ${{ jobs.build-qa-images.outputs.short }}
+
 permissions:
   contents: read
   packages: write
