@@ -218,7 +218,7 @@ jobs:
         with:
           registry: ${{ inputs.registry }}
           username: ${{ github.actor }}
-          password: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          password: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - name: Determine registry owner
         id: registry-owner
