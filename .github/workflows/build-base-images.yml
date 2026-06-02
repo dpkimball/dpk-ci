@@ -18,6 +18,8 @@ on:
       - 'base-images/dagster/uv.lock'
       - 'base-images/frontend/Dockerfile.base'
       - 'base-images/frontend/package.json'
+      # If the workflow library changes, run a PR build to validate image pipelines.
+      - '.github/workflows/*.yml'
       - '.github/workflows/build-base-images.yml'
   schedule:
     # Rebuild base images weekly to pick up security updates
