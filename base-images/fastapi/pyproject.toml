@@ -2,7 +2,7 @@
 name = "fastapi-base"
 version = "0.0.0"
 description = "Base dependencies for FastAPI services (no private packages)"
-requires-python = ">=3.10,<3.11"
+requires-python = ">=3.12,<3.13"
 
 dependencies = [
     # FastAPI core dependencies

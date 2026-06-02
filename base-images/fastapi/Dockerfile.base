@@ -1,12 +1,12 @@
 # Base image for FastAPI services
-# Contains Python 3.10, uv, OS dependencies, and public FastAPI dependencies
+# Contains Python 3.12, uv, OS dependencies, and public FastAPI dependencies
 # Does NOT contain application code or private PyPI dependencies
 # 
 # Usage: Build and push to GHCR, then use as BASE_IMAGE in FastAPI service Dockerfiles
 #   docker build -f Dockerfile.base -t ghcr.io/dpkimball/keepsake-fastapi:latest .
 #   docker push ghcr.io/dpkimball/keepsake-fastapi:latest
 
-FROM python:3.10
+FROM python:3.12-slim
 
 # Install required system dependencies for Mediapipe & OpenCV
 RUN apt-get update && apt-get install -y \
