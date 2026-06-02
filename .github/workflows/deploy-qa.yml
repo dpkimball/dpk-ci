@@ -99,6 +99,12 @@ on:
         type: string
         default: ''
 
+      docs_only:
+        description: 'Documentation-only PR: skip test/build/helm; report passing checks'
+        required: false
+        type: boolean
+        default: false
+
     secrets:
       PRIVATE_PYPI_URL:
         required: true
@@ -119,6 +125,7 @@ permissions:
 jobs:
   test:
     name: Test ${{ inputs.project_name }}
+    if: ${{ !inputs.docs_only }}
     runs-on: ${{ inputs.runner }}
     defaults:
       run:
@@ -182,11 +189,20 @@ jobs:
           HUGGINGFACE_HUB_TOKEN: ${{ secrets.HUGGINGFACE_HUB_TOKEN }}
         run: uv run pytest ${{ inputs.test_dir }} -v
 
+  test-docs:
+    name: Test ${{ inputs.project_name }}
+    if: inputs.docs_only
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Documentation-only change; skipping tests."
+
   build:
     name: Build ${{ inputs.project_name }} Docker Image
     runs-on: ${{ inputs.runner }}
     needs: [test]
-    if: always() && (needs.test.result == 'success' || needs.test.result == 'skipped')
+    if: >-
+      !inputs.docs_only &&
+      always() && (needs.test.result == 'success' || needs.test.result == 'skipped')
     defaults:
       run:
         working-directory: ${{ inputs.working_dir }}
@@ -377,6 +393,17 @@ jobs:
           echo "short=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           echo "✅ Short SHA: ${SHORT_SHA}"
 
+  build-docs:
+    name: Build ${{ inputs.project_name }} Docker Image
+    if: inputs.docs_only
+    needs: [test-docs]
+    runs-on: ubuntu-latest
+    outputs:
+      local_tag: ''
+      short_sha: ${{ github.sha }}
+    steps:
+      - run: echo "Documentation-only change; skipping image build."
+
   # Legacy inline Helm update — only active when deploy_qa_v2 is explicitly set false.
   # With this workflow's default (deploy_qa_v2: true) this job is always skipped.
   # Kept for callers that pass deploy_qa_v2: false to opt out of v2 behaviour.
@@ -384,7 +411,9 @@ jobs:
     name: Update Helm Values (Local Image — v1 compat)
     needs: build
     runs-on: ${{ inputs.runner }}
-    if: inputs.helm_chart_path != '' && inputs.deploy_qa_v2 != true
+    if: >-
+      !inputs.docs_only &&
+      inputs.helm_chart_path != '' && inputs.deploy_qa_v2 != true
     permissions:
       pull-requests: write
     env:
@@ -472,6 +501,7 @@ jobs:
     name: Promote to GHCR (v2)
     needs: build
     if: >-
+      !inputs.docs_only &&
       inputs.deploy_qa_v2 == true &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/master' &&
@@ -492,6 +522,7 @@ jobs:
     name: Update Helm v2 — GHCR image (brain/app-single)
     needs: [build, promote-ghcr]
     if: >-
+      !inputs.docs_only &&
       inputs.deploy_qa_v2 == true &&
       inputs.helm_chart_path != '' &&
       github.event_name == 'push' &&
@@ -515,6 +546,7 @@ jobs:
     name: Update Helm v2 — local registry (decipher)
     needs: build
     if: >-
+      !inputs.docs_only &&
       inputs.deploy_qa_v2 == true &&
       inputs.helm_chart_path != '' &&
       github.event_name == 'push' &&
