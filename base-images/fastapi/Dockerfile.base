@@ -6,7 +6,8 @@
 #   docker build -f Dockerfile.base -t ghcr.io/dpkimball/keepsake-fastapi:latest .
 #   docker push ghcr.io/dpkimball/keepsake-fastapi:latest
 
-FROM python:3.12-slim
+ARG PYTHON_VERSION=3.12
+FROM python:${PYTHON_VERSION}-slim
 
 # Install required system dependencies for Mediapipe & OpenCV
 RUN apt-get update && apt-get install -y \
@@ -34,6 +35,9 @@ ENV UV_COMPILE_BYTECODE=1
 # uv Cache
 ENV UV_LINK_MODE=copy
 
+# Managed Python must be readable by non-root (keepsake-prestart runs as uid 1000)
+ENV UV_PYTHON_INSTALL_DIR=/opt/uv-python
+
 # Accept build arguments for PyPI access (can be overridden at build time)
 ARG UV_INDEX_URL
 ARG UV_EXTRA_INDEX_URL
@@ -48,7 +52,7 @@ COPY pyproject.toml uv.lock /app/
 # Install dependencies only (no project code)
 # This creates the virtual environment with all dependencies
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --no-install-project --frozen
+    uv sync --no-install-project --frozen && chmod -R a+rx /opt/uv-python
 
 ENV PYTHONPATH=/app
 
