@@ -6,7 +6,8 @@
 #   docker build -f Dockerfile.base -t ghcr.io/dpkimball/keepsake-dagster:latest .
 #   docker push ghcr.io/dpkimball/keepsake-dagster:latest
 
-FROM python:3.12
+ARG PYTHON_VERSION=3.12
+FROM python:${PYTHON_VERSION}
 
 # Install required system dependencies
 RUN apt-get update && apt-get install -y \

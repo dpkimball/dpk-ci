@@ -311,6 +311,32 @@ jobs:
             type=raw,value=${{ steps.qa-tags.outputs.tags }}
           sep-tags: ","
 
+      - name: Resolve FastAPI BASE_IMAGE (versioned tag, not :latest)
+        id: fastapi_base
+        run: |
+          set -euo pipefail
+          DOCKERFILE="${{ inputs.backend_context }}/Dockerfile"
+          if [[ -f "$DOCKERFILE" ]] && grep -q '^ARG BASE_IMAGE=' "$DOCKERFILE"; then
+            BASE_IMAGE=$(grep '^ARG BASE_IMAGE=' "$DOCKERFILE" | head -1 | sed 's/^ARG BASE_IMAGE=//')
+            echo "image=${BASE_IMAGE}" >> "$GITHUB_OUTPUT"
+            echo "✅ BASE_IMAGE from ${DOCKERFILE}: ${BASE_IMAGE}"
+          else
+            OWNER="${{ steps.registry-owner.outputs.owner }}"
+            REGISTRY="${{ inputs.registry }}"
+            TAG=$(curl -sf \
+              -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://ghcr.io/v2/${OWNER}/keepsake-fastapi/tags/list" \
+              | jq -r '.tags[] | select(startswith("py312-deps-"))' | sort -r | head -1 || true)
+            if [[ -n "$TAG" ]]; then
+              echo "image=${REGISTRY}/${OWNER}/keepsake-fastapi:${TAG}" >> "$GITHUB_OUTPUT"
+              echo "✅ BASE_IMAGE from GHCR tag: ${TAG}"
+            else
+              echo "image=${REGISTRY}/${OWNER}/keepsake-fastapi:py312" >> "$GITHUB_OUTPUT"
+              echo "⚠️  No py312-deps-* tag; falling back to py312"
+            fi
+          fi
+
       - name: Build & push backend image
         uses: docker/build-push-action@v6
         with:
@@ -324,6 +350,7 @@ jobs:
           provenance: false
           sbom: false
           build-args: |
+            BASE_IMAGE=${{ steps.fastapi_base.outputs.image }}
             PIP_INDEX_URL=${{ env.PIP_INDEX_URL }}
             PIP_TRUSTED_HOST=${{ env.PIP_TRUSTED_HOST }}
             PIP_EXTRA_INDEX_URL=${{ env.PIP_EXTRA_INDEX_URL }}
