@@ -108,6 +108,8 @@ on:
         required: true
       PAT_WORKFLOWGITACTION:
         required: true
+      PAT_INFRA_PR:
+        required: true
       HUGGINGFACE_HUB_TOKEN:
         required: false
 
@@ -404,7 +406,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/keepsake-infra
-          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          token: ${{ secrets.PAT_INFRA_PR }}
           path: infra
 
       - name: Install yq
@@ -455,7 +457,7 @@ jobs:
       - name: Create PR with Helm chart update (local image)
         uses: peter-evans/create-pull-request@v6
         with:
-          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          token: ${{ secrets.PAT_INFRA_PR }}
           path: infra
           commit-message: "ci(${{ env.SERVICE_NAME }}): update to local image ${{ steps.get_tag.outputs.local_tag }}"
           branch: "ci/${{ env.SERVICE_NAME }}-local-${{ steps.get_tag.outputs.short_sha }}"
@@ -489,6 +491,7 @@ jobs:
       ghcr_repository: ${{ inputs.ghcr_image_name != '' && format('ghcr.io/{0}/{1}', github.repository_owner, inputs.ghcr_image_name) || '' }}
     secrets:
       PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
+      PAT_INFRA_PR: ${{ secrets.PAT_INFRA_PR }}
 
   update-helm-v2:
     # Brain / app-single: Helm uses GHCR image; waits for promote to succeed.
@@ -511,7 +514,7 @@ jobs:
       image_tag: ${{ format('sha-{0}', needs.build.outputs.short_sha) }}
       service_name: ${{ inputs.image_name }}
     secrets:
-      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
+      PAT_INFRA_PR: ${{ secrets.PAT_INFRA_PR }}
 
   update-helm-v2-local:
     # Decipher: Helm uses localhost:30500 (kubelet NodePort); runs parallel to promote.
@@ -533,4 +536,4 @@ jobs:
       image_tag: ${{ format('sha-{0}', needs.build.outputs.short_sha) }}
       service_name: ${{ inputs.image_name }}
     secrets:
-      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
+      PAT_INFRA_PR: ${{ secrets.PAT_INFRA_PR }}
