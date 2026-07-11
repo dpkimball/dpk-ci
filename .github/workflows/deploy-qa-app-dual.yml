@@ -130,6 +130,8 @@ on:
     secrets:
       PAT_WORKFLOWGITACTION:
         required: true
+      PAT_DPKIMBALL_CURSOR:
+        required: true
       PRIVATE_PYPI_URL:
         required: false
       PRIVATE_PYPI_USERNAME:
@@ -165,6 +167,7 @@ jobs:
       vendor_script: ${{ inputs.vendor_script }}
     secrets:
       PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
+      PAT_DPKIMBALL_CURSOR: ${{ secrets.PAT_DPKIMBALL_CURSOR }}
       PRIVATE_PYPI_URL: ${{ secrets.PRIVATE_PYPI_URL }}
       PRIVATE_PYPI_USERNAME: ${{ secrets.PRIVATE_PYPI_USERNAME }}
       PRIVATE_PYPI_PASSWORD: ${{ secrets.PRIVATE_PYPI_PASSWORD }}
@@ -191,4 +194,4 @@ jobs:
       branch_slug: ${{ inputs.branch_slug != '' && inputs.branch_slug || needs.build.outputs.short }}
       runner: ubuntu-latest
     secrets:
-      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
+      PAT_DPKIMBALL_CURSOR: ${{ secrets.PAT_DPKIMBALL_CURSOR }}
