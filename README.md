@@ -209,8 +209,8 @@ Reusable workflows that need private PyPI access require:
 - `PRIVATE_PYPI_USERNAME`: Username for private PyPI
 - `PRIVATE_PYPI_PASSWORD`: Password for private PyPI
 - `PAT_WORKFLOWGITACTION`: PAT for GHCR login, cross-repo checkout, and other automation (not infra PR author)
-- `PAT_DPKIMBALL_CURSOR`: PAT owned by **`dpkimball-cursor`** — used for automated **keepsake-infra** Helm PRs (`create-pull-request`). Infra PRs must not use a personal `dpkimball` token or they appear under the wrong GitHub user.
+- `PAT_INFRA_PR`: PAT for automated **keepsake-infra** Helm PRs only. Must belong to the agent/automation GitHub account, not a personal account token (PR author follows the token owner).
 - `GITHUB_TOKEN`: Automatically provided (for pushing to GHCR)
 
-Set `PAT_DPKIMBALL_CURSOR` at the **organization** level (or on each consumer repo that uses `deploy-qa` / `secrets: inherit`) with `repo` + `pull_requests: write` on `keepsake-infra`.
+Set `PAT_INFRA_PR` at the **organization** level (or on each consumer repo that uses `deploy-qa` / `secrets: inherit`) with `repo` + `pull_requests: write` on `keepsake-infra`.
 

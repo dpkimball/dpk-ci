@@ -78,8 +78,8 @@ on:
         type: string
         default: 'ubuntu-latest'
     secrets:
-      PAT_DPKIMBALL_CURSOR:
-        description: 'PAT for dpkimball-cursor — required for keepsake-infra Helm PRs (PR author + commits)'
+      PAT_INFRA_PR:
+        description: 'PAT for automated keepsake-infra Helm PRs (must not be a personal account token)'
         required: true
 
 permissions:
@@ -97,7 +97,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/keepsake-infra
-          token: ${{ secrets.PAT_DPKIMBALL_CURSOR }}
+          token: ${{ secrets.PAT_INFRA_PR }}
           path: infra
 
       - name: Install yq
@@ -157,10 +157,8 @@ jobs:
         if: inputs.helm_scope != 'app-stack'
         uses: peter-evans/create-pull-request@v6
         with:
-          token: ${{ secrets.PAT_DPKIMBALL_CURSOR }}
+          token: ${{ secrets.PAT_INFRA_PR }}
           path: infra
-          author: dpkimball-cursor <dpkimball-cursor@users.noreply.github.com>
-          committer: dpkimball-cursor <dpkimball-cursor@users.noreply.github.com>
           commit-message: "ci(${{ inputs.service_name }}): update image to ${{ inputs.image_tag }}"
           branch: "ci/${{ inputs.service_name }}-${{ inputs.image_tag }}"
           title: "ci(${{ inputs.service_name }}): update image to ${{ inputs.image_tag }}"
@@ -181,10 +179,8 @@ jobs:
         if: inputs.helm_scope == 'app-stack'
         uses: peter-evans/create-pull-request@v6
         with:
-          token: ${{ secrets.PAT_DPKIMBALL_CURSOR }}
+          token: ${{ secrets.PAT_INFRA_PR }}
           path: infra
-          author: dpkimball-cursor <dpkimball-cursor@users.noreply.github.com>
-          committer: dpkimball-cursor <dpkimball-cursor@users.noreply.github.com>
           commit-message: "🤖 ci(qa): update ${{ inputs.stack_name }} image tags to ${{ inputs.image_tag }}"
           branch: "ci/${{ inputs.stack_name }}-qa-update-${{ inputs.branch_slug != '' && inputs.branch_slug || inputs.image_tag }}"
           title: "🤖 QA: Update ${{ inputs.stack_name }} image tags to ${{ inputs.image_tag }}"

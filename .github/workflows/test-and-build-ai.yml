@@ -67,7 +67,7 @@ on:
         required: true
       PAT_WORKFLOWGITACTION:
         required: true
-      PAT_DPKIMBALL_CURSOR:
+      PAT_INFRA_PR:
         required: true
       HUGGINGFACE_HUB_TOKEN:
         required: false
