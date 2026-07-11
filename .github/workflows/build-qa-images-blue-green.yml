@@ -1,9 +1,8 @@
 name: Build QA Images (Blue/Green) - Reusable
 
-# Reusable workflow for building Docker images with blue/green deployment support
-# Creates images tagged for QA environments: qa-blue, qa-green, qa-latest
-#
-# Used by: keepsake, dpk-dashboard, and other services that need blue/green deployments
+# Tier-1 reusable: dual-image QA build (backend + frontend) with blue/green tags.
+# Called by deploy-qa-app-dual (merge deploy) and consumer PR workflows (_build-qa-images.yml).
+# Do not pair with inline Helm updates — use update-helm-values-qa (helm_scope: app-stack) instead.
 
 on:
   workflow_call:
@@ -29,7 +28,17 @@ on:
         required: false
         type: string
         default: './frontend'
-      
+      frontend_dockerfile:
+        description: 'Frontend Dockerfile path (default: $frontend_context/Dockerfile)'
+        required: false
+        type: string
+        default: ''
+      frontend_dockerfile_test:
+        description: 'Frontend test Dockerfile path (default: $frontend_context/Dockerfile.test)'
+        required: false
+        type: string
+        default: ''
+
       # Environment selection
       environment:
         description: 'QA Environment (blue, green, or both)'
@@ -72,6 +81,23 @@ on:
         required: false
         type: string
         default: '{}'
+
+      # Vendored dependency support (optional — for repos that require a pre-build checkout + vendor step)
+      extra_checkout_repo:
+        description: 'Extra private repo to checkout before building (e.g. dpkimball/dpk-client)'
+        required: false
+        type: string
+        default: ''
+      extra_checkout_path:
+        description: 'Path to checkout extra_checkout_repo into (relative to workspace)'
+        required: false
+        type: string
+        default: 'vendor-src'
+      vendor_script:
+        description: 'Script to run after extra checkout to vendor deps (e.g. bash scripts/vendor_dpk_client.sh)'
+        required: false
+        type: string
+        default: ''
     
     secrets:
       PAT_WORKFLOWGITACTION:
@@ -82,6 +108,11 @@ on:
         required: false
       PRIVATE_PYPI_PASSWORD:
         required: false
+
+    outputs:
+      short:
+        description: 'Short SHA of the built commit'
+        value: ${{ jobs.build-qa-images.outputs.short }}
 
 permissions:
   contents: read
@@ -107,7 +138,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.10"
+          python-version: "3.12"
 
       - name: Install uv (with cache)
         uses: astral-sh/setup-uv@v7
@@ -167,6 +198,18 @@ jobs:
           echo "UV_EXTRA_INDEX_URL=https://pypi.org/simple"  >> "$GITHUB_ENV"
           echo "PIP_EXTRA_INDEX_URL=https://pypi.org/simple" >> "$GITHUB_ENV"
 
+      - name: Checkout extra repository
+        if: inputs.extra_checkout_repo != ''
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ inputs.extra_checkout_repo }}
+          path: ${{ inputs.extra_checkout_path }}
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+      - name: Run vendor script
+        if: inputs.vendor_script != ''
+        run: bash ${{ inputs.vendor_script }}
+
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -175,7 +218,7 @@ jobs:
         with:
           registry: ${{ inputs.registry }}
           username: ${{ github.actor }}
-          password: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          password: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - name: Determine registry owner
         id: registry-owner
@@ -268,6 +311,32 @@ jobs:
             type=raw,value=${{ steps.qa-tags.outputs.tags }}
           sep-tags: ","
 
+      - name: Resolve FastAPI BASE_IMAGE (versioned tag, not :latest)
+        id: fastapi_base
+        run: |
+          set -euo pipefail
+          DOCKERFILE="${{ inputs.backend_context }}/Dockerfile"
+          if [[ -f "$DOCKERFILE" ]] && grep -q '^ARG BASE_IMAGE=' "$DOCKERFILE"; then
+            BASE_IMAGE=$(grep '^ARG BASE_IMAGE=' "$DOCKERFILE" | head -1 | sed 's/^ARG BASE_IMAGE=//')
+            echo "image=${BASE_IMAGE}" >> "$GITHUB_OUTPUT"
+            echo "✅ BASE_IMAGE from ${DOCKERFILE}: ${BASE_IMAGE}"
+          else
+            OWNER="${{ steps.registry-owner.outputs.owner }}"
+            REGISTRY="${{ inputs.registry }}"
+            TAG=$(curl -sf \
+              -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://ghcr.io/v2/${OWNER}/keepsake-fastapi/tags/list" \
+              | jq -r '.tags[] | select(startswith("py312-deps-"))' | sort -r | head -1 || true)
+            if [[ -n "$TAG" ]]; then
+              echo "image=${REGISTRY}/${OWNER}/keepsake-fastapi:${TAG}" >> "$GITHUB_OUTPUT"
+              echo "✅ BASE_IMAGE from GHCR tag: ${TAG}"
+            else
+              echo "image=${REGISTRY}/${OWNER}/keepsake-fastapi:py312" >> "$GITHUB_OUTPUT"
+              echo "⚠️  No py312-deps-* tag; falling back to py312"
+            fi
+          fi
+
       - name: Build & push backend image
         uses: docker/build-push-action@v6
         with:
@@ -276,11 +345,12 @@ jobs:
           push: true
           tags: ${{ steps.full-tags.outputs.backend }}
           labels: ${{ steps.meta-backend.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ inputs.backend_image_name }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.backend_image_name }}
           provenance: false
           sbom: false
           build-args: |
+            BASE_IMAGE=${{ steps.fastapi_base.outputs.image }}
             PIP_INDEX_URL=${{ env.PIP_INDEX_URL }}
             PIP_TRUSTED_HOST=${{ env.PIP_TRUSTED_HOST }}
             PIP_EXTRA_INDEX_URL=${{ env.PIP_EXTRA_INDEX_URL }}
@@ -291,12 +361,13 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ${{ inputs.frontend_context }}
+          file: ${{ inputs.frontend_dockerfile != '' && inputs.frontend_dockerfile || format('{0}/Dockerfile', inputs.frontend_context) }}
           platforms: linux/amd64
           push: true
           tags: ${{ steps.full-tags.outputs.frontend }}
           labels: ${{ steps.meta-frontend.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ inputs.frontend_image_name }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.frontend_image_name }}
           provenance: false
           sbom: false
           build-args: |
@@ -321,11 +392,12 @@ jobs:
         id: frontend-test-base
         with:
           context: ${{ inputs.frontend_context }}
+          file: ${{ inputs.frontend_dockerfile != '' && inputs.frontend_dockerfile || format('{0}/Dockerfile', inputs.frontend_context) }}
           platforms: linux/amd64
           push: true
           tags: ${{ steps.frontend-test-base-tag.outputs.tag }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ inputs.frontend_image_name }}-test-base
+          cache-to: type=gha,mode=max,scope=${{ inputs.frontend_image_name }}-test-base
           provenance: false
           sbom: false
           build-args: |
@@ -379,14 +451,14 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ${{ inputs.frontend_context }}
-          file: ${{ inputs.frontend_context }}/Dockerfile.test
+          file: ${{ inputs.frontend_dockerfile_test != '' && inputs.frontend_dockerfile_test || format('{0}/Dockerfile.test', inputs.frontend_context) }}
           platforms: linux/amd64
           push: true
           pull: true
           tags: ${{ steps.full-frontend-test-tags.outputs.tags }}
           labels: ${{ steps.meta-frontend-test.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ inputs.frontend_image_name }}-test
+          cache-to: type=gha,mode=max,scope=${{ inputs.frontend_image_name }}-test
           provenance: false
           sbom: false
           build-args: |

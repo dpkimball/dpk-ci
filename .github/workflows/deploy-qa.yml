@@ -1,0 +1,536 @@
+name: Deploy QA (Reusable)
+
+# Canonical QA deploy orchestrator — spec 0040.
+# Tier-2 workflow: composes promote-local-to-ghcr (tier 1) and update-helm-values-qa (tier 1).
+#
+# Consumer usage (tier 3):
+#   jobs:
+#     ci:
+#       uses: dpkimball/keepsake-images/.github/workflows/deploy-qa.yml@master
+#       with:
+#         project_name: my-service
+#         image_name: my-image
+#         working_dir: .
+#         test_dir: tests/
+#         helm_chart_path: charts/my-service/values-qa.yaml
+#         service_profile: brain  # or decipher / app-single; auto-detected if omitted
+#       secrets: inherit
+#
+# Legacy callers on test-and-build-ai.yml continue working unchanged (deploy_qa_v2: false default there).
+# Nested tier-1 workflows use FQCN (@master), not ./ paths — relative paths resolve in the
+# caller repo and cause startup_failure when deploy-qa is invoked from brain/decipher/etc.
+# See: docs/deployment/qa-image-lifecycle.md
+
+on:
+  workflow_call:
+    inputs:
+      # Project configuration
+      project_name:
+        description: 'Name of the project (e.g., image-ai, text-ai)'
+        required: true
+        type: string
+      image_name:
+        description: 'Name of the Docker image (e.g., keepsake-image-ai)'
+        required: true
+        type: string
+      working_dir:
+        description: 'Working directory path (e.g., ./labs/keepsake-ai/image_ai)'
+        required: true
+        type: string
+      test_dir:
+        description: 'Test directory path (e.g., keepsake_image_ai/tests)'
+        required: true
+        type: string
+
+      # Python configuration
+      python_version:
+        description: 'Python version (default: 3.12)'
+        required: false
+        type: string
+        default: '3.12'
+
+      # Docker configuration
+      docker_registry:
+        description: 'Docker registry (default: ghcr.io)'
+        required: false
+        type: string
+        default: 'ghcr.io'
+
+      # Runner configuration
+      runner:
+        description: 'Runner type (default: self-hosted)'
+        required: false
+        type: string
+        default: 'self-hosted'
+
+      # Optional: Custom test setup action (delegate pattern)
+      setup_test_dependencies_action:
+        description: 'Path to custom setup action for test dependencies (e.g., ./.github/actions/setup-test-dependencies)'
+        required: false
+        type: string
+        default: ''
+
+      # Optional: Helm chart update configuration
+      helm_chart_path:
+        description: 'Path to Helm values file in keepsake-infra (e.g., charts/dagster-text-decipher/values-qa.yaml). If not provided, Helm chart will not be updated.'
+        required: false
+        type: string
+        default: ''
+
+      # v2 deployment inputs (spec 0040) — v2 on by default in this canonical workflow
+      deploy_qa_v2:
+        description: 'Enable v2 promote + extracted Helm jobs (spec 0040). Default true here; alias test-and-build-ai.yml defaults false for compat.'
+        required: false
+        type: boolean
+        default: true
+      service_profile:
+        description: 'Service profile: decipher | brain | app-single. Auto-detected from helm_chart_path / image_name when empty.'
+        required: false
+        type: string
+        default: ''
+      promote_to_ghcr:
+        description: 'Push sha tag (required) + mutable tags to GHCR on master push'
+        required: false
+        type: boolean
+        default: true
+      ghcr_image_name:
+        description: 'GHCR package name when it differs from image_name'
+        required: false
+        type: string
+        default: ''
+
+    secrets:
+      PRIVATE_PYPI_URL:
+        required: true
+      PRIVATE_PYPI_USERNAME:
+        required: true
+      PRIVATE_PYPI_PASSWORD:
+        required: true
+      PAT_WORKFLOWGITACTION:
+        required: true
+      HUGGINGFACE_HUB_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+  packages: write
+  pull-requests: write
+
+jobs:
+  test:
+    name: Test ${{ inputs.project_name }}
+    runs-on: ${{ inputs.runner }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working_dir }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ inputs.python_version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: ${{ hashFiles('**/uv.lock') != '' }}
+
+      - name: Configure PyPI for uv
+        uses: dpkimball/keepsake-images/.github/actions/configure-pypi-for-uv@master
+        with:
+          pypi_url: ${{ secrets.PRIVATE_PYPI_URL }}
+          pypi_username: ${{ secrets.PRIVATE_PYPI_USERNAME }}
+          pypi_password: ${{ secrets.PRIVATE_PYPI_PASSWORD }}
+
+      - name: Install dependencies
+        env:
+          UV_INDEX_URL: ${{ env.UV_INDEX_URL }}
+          UV_EXTRA_INDEX_URL: ${{ env.UV_EXTRA_INDEX_URL }}
+        run: |
+          # Regenerate lock when it pins dev-only indexes unreachable in CI/Docker
+          if [ -f uv.lock ] && grep -qE 'localhost:31126|192\.168\.86\.23' uv.lock 2>/dev/null; then
+            echo "⚠️  Lock file contains dev-only PyPI URLs (localhost or stale IP), regenerating..."
+            rm -f uv.lock
+          fi
+          if [ -z "${UV_EXTRA_INDEX_URL:-}" ]; then
+            export UV_EXTRA_INDEX_URL="https://pypi.org/simple"
+          fi
+          if [ ! -d ".venv" ]; then
+            uv venv
+          fi
+          UV_INDEX_URL="${UV_EXTRA_INDEX_URL:-https://pypi.org/simple}" uv pip install setuptools || true
+          uv sync --dev --extra develop --index-url "${UV_INDEX_URL}" --extra-index-url "${UV_EXTRA_INDEX_URL}"
+
+      - name: Setup test dependencies (delegate to repo)
+        if: ${{ inputs.setup_test_dependencies_action != '' && inputs.setup_test_dependencies_action != null }}
+        shell: bash
+        working-directory: ${{ inputs.working_dir }}
+        run: |
+          SETUP_SCRIPT="${{ inputs.setup_test_dependencies_action }}/setup.sh"
+          if [ -f "$SETUP_SCRIPT" ]; then
+            bash "$SETUP_SCRIPT"
+          else
+            echo "⚠️  Setup script not found at $SETUP_SCRIPT, skipping"
+          fi
+        continue-on-error: true
+
+      - name: Run tests
+        env:
+          HUGGINGFACE_HUB_TOKEN: ${{ secrets.HUGGINGFACE_HUB_TOKEN }}
+        run: uv run pytest ${{ inputs.test_dir }} -v
+
+  build:
+    name: Build ${{ inputs.project_name }} Docker Image
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 150
+    needs: [test]
+    if: always() && (needs.test.result == 'success' || needs.test.result == 'skipped')
+    defaults:
+      run:
+        working-directory: ${{ inputs.working_dir }}
+    outputs:
+      local_tag: ${{ steps.local_meta.outputs.local_tag }}
+      short_sha: ${{ steps.sha.outputs.short }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Determine if PR and find merged PR
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "is_pr=true" >> $GITHUB_OUTPUT
+            echo "pr_number=${{ github.event.pull_request.number }}" >> $GITHUB_OUTPUT
+            PR_SHORT_SHA="${GITHUB_SHA:0:7}"
+            echo "pr_sha=${PR_SHORT_SHA}" >> $GITHUB_OUTPUT
+            echo "source_pr_image=" >> $GITHUB_OUTPUT
+          else
+            echo "is_pr=false" >> $GITHUB_OUTPUT
+            echo "pr_number=" >> $GITHUB_OUTPUT
+            echo "pr_sha=" >> $GITHUB_OUTPUT
+            SHORT_SHA="${GITHUB_SHA:0:7}"
+            echo "Current SHA: $GITHUB_SHA (short: $SHORT_SHA)"
+            PR_DATA=$(curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
+              "https://api.github.com/repos/${{ github.repository }}/commits/${GITHUB_SHA}/pulls" | \
+              jq '.[0]' 2>/dev/null || echo 'null')
+            if [ "$PR_DATA" != "null" ] && [ -n "$PR_DATA" ]; then
+              PR_NUM=$(echo "$PR_DATA" | jq -r '.number // empty')
+              PR_HEAD_SHA=$(echo "$PR_DATA" | jq -r '.head.sha // empty')
+              PR_STATE=$(echo "$PR_DATA" | jq -r '.state // empty')
+              if [ -n "$PR_NUM" ] && [ -n "$PR_HEAD_SHA" ] && [ "$PR_STATE" = "closed" ]; then
+                PR_HEAD_SHORT_SHA="${PR_HEAD_SHA:0:7}"
+                SOURCE_IMAGE="${{ inputs.docker_registry }}/${{ github.repository_owner }}/${{ inputs.image_name }}:pr-${PR_NUM}-${PR_HEAD_SHORT_SHA}"
+                echo "✅ Found merged PR #${PR_NUM} (head SHA: ${PR_HEAD_SHORT_SHA})"
+                echo "source_pr_image=${SOURCE_IMAGE}" >> $GITHUB_OUTPUT
+                echo "source_pr_number=${PR_NUM}" >> $GITHUB_OUTPUT
+              else
+                echo "⚠️  PR found but not in expected state (num: ${PR_NUM}, state: ${PR_STATE}) - will build normally"
+                echo "source_pr_image=" >> $GITHUB_OUTPUT
+                echo "source_pr_number=" >> $GITHUB_OUTPUT
+              fi
+            else
+              echo "⚠️  No merged PR found for this SHA - will build normally"
+              echo "source_pr_image=" >> $GITHUB_OUTPUT
+              echo "source_pr_number=" >> $GITHUB_OUTPUT
+            fi
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          buildkitd-config-inline: |
+            [registry."192.168.86.47:30500"]
+              http = true
+              insecure = true
+            [registry."localhost:30500"]
+              http = true
+              insecure = true
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ inputs.docker_registry }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+      - name: Get latest base image SHA
+        id: base_image
+        run: |
+          BASE_IMAGE_NAME="keepsake-fastapi"
+          BASE_IMAGE_REPO="${{ inputs.docker_registry }}/${{ github.repository_owner }}/${BASE_IMAGE_NAME}"
+          LATEST_SHA_TAG=$(curl -s \
+            -H "Accept: application/vnd.github+json" \
+            "https://ghcr.io/v2/${{ github.repository_owner }}/${BASE_IMAGE_NAME}/tags/list" \
+            2>/dev/null | \
+            jq -r '.tags[] | select(startswith("sha-")) | .' | \
+            sort -r | head -1 || echo "")
+          if [ -n "$LATEST_SHA_TAG" ]; then
+            BASE_IMAGE_TAG="${BASE_IMAGE_REPO}:${LATEST_SHA_TAG}"
+            echo "✅ Using base image with SHA tag: ${BASE_IMAGE_TAG}"
+          else
+            BASE_IMAGE_TAG="${BASE_IMAGE_REPO}:latest"
+            echo "⚠️  No SHA tags found, using latest: ${BASE_IMAGE_TAG}"
+          fi
+          echo "base_image=${BASE_IMAGE_TAG}" >> $GITHUB_OUTPUT
+
+      - name: Extract metadata for local registry tags
+        id: local_meta
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          LOCAL_REGISTRY="192.168.86.47:30500"
+          if [ "${{ steps.check.outputs.is_pr }}" = "true" ]; then
+            LOCAL_TAG="${LOCAL_REGISTRY}/${{ inputs.image_name }}:pr-${{ steps.check.outputs.pr_number }}-${SHORT_SHA}"
+            echo "local_tag=${LOCAL_TAG}" >> $GITHUB_OUTPUT
+            echo "local_registry=${LOCAL_REGISTRY}" >> $GITHUB_OUTPUT
+            echo "✅ PR build - will push to local registry as: ${LOCAL_TAG}"
+          else
+            LOCAL_TAG="${LOCAL_REGISTRY}/${{ inputs.image_name }}:sha-${SHORT_SHA}"
+            echo "local_tag=${LOCAL_TAG}" >> $GITHUB_OUTPUT
+            echo "local_registry=${LOCAL_REGISTRY}" >> $GITHUB_OUTPUT
+            echo "✅ Master build - will push to local registry as: ${LOCAL_TAG}"
+          fi
+
+      - name: Extract metadata for GHCR tags (for promotion)
+        id: ghcr_meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ inputs.docker_registry }}/${{ github.repository_owner }}/${{ inputs.image_name }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          tags: |
+            type=sha,format=short,prefix=sha-,enable=${{ steps.check.outputs.is_pr != 'true' }}
+            type=raw,value=${{ github.ref_name }},enable=${{ steps.check.outputs.is_pr != 'true' }}
+            type=raw,value=latest,enable=${{ steps.check.outputs.is_pr != 'true' && github.ref == 'refs/heads/master' }}
+
+      - name: Configure PyPI for uv
+        uses: dpkimball/keepsake-images/.github/actions/configure-pypi-for-uv@master
+        with:
+          pypi_url: ${{ secrets.PRIVATE_PYPI_URL }}
+          pypi_username: ${{ secrets.PRIVATE_PYPI_USERNAME }}
+          pypi_password: ${{ secrets.PRIVATE_PYPI_PASSWORD }}
+
+      - name: Drop uv.lock with dev-only PyPI URLs (Docker build context)
+        run: |
+          if [ -f uv.lock ] && grep -qE 'localhost:31126|192\.168\.86\.23' uv.lock 2>/dev/null; then
+            echo "⚠️  uv.lock pins wheels to dev-only PyPI; removing before Docker build"
+            rm -f uv.lock
+          fi
+
+      - name: Try to reuse local PR image (master only)
+        id: image_action
+        if: steps.check.outputs.is_pr != 'true'
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          if [ -n "${{ steps.check.outputs.source_pr_number }}" ]; then
+            PR_LOCAL_TAG="${{ inputs.image_name }}:pr-${{ steps.check.outputs.source_pr_number }}-${SHORT_SHA}"
+            if docker image inspect "${PR_LOCAL_TAG}" >/dev/null 2>&1; then
+              echo "✅ Found local PR image - will retag instead of rebuilding"
+              echo "action=retag" >> $GITHUB_OUTPUT
+              echo "source_image=${PR_LOCAL_TAG}" >> $GITHUB_OUTPUT
+            else
+              echo "⚠️  Local PR image not found - will build normally"
+              echo "action=build" >> $GITHUB_OUTPUT
+            fi
+          else
+            echo "🔨 No PR image to reuse - will build normally"
+            echo "action=build" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Retag and push local PR image (master only)
+        if: steps.check.outputs.is_pr != 'true' && steps.image_action.outputs.action == 'retag'
+        run: |
+          SOURCE_IMAGE="${{ steps.image_action.outputs.source_image }}"
+          LOCAL_TAG="${{ steps.local_meta.outputs.local_tag }}"
+          LOCAL_TAG_NO_PROTOCOL=$(echo "${LOCAL_TAG}" | sed 's|^http://||')
+          echo "🔄 Retagging local PR image: ${SOURCE_IMAGE} → ${LOCAL_TAG_NO_PROTOCOL}"
+          docker tag "${SOURCE_IMAGE}" "${LOCAL_TAG_NO_PROTOCOL}"
+          echo '{"insecure-registries": ["192.168.86.47:30500"]}' | sudo tee /etc/docker/daemon.json >/dev/null 2>&1 || true
+          docker push "${LOCAL_TAG_NO_PROTOCOL}" || docker push --all-tags "${LOCAL_TAG_NO_PROTOCOL}" || true
+          echo "✅ Successfully retagged and pushed to local registry"
+          echo "⏱️  Time saved: ~58 minutes (retag took seconds vs full rebuild)"
+
+      - name: Build and push to local registry
+        if: steps.image_action.outputs.action != 'retag' || steps.check.outputs.is_pr == 'true'
+        uses: docker/build-push-action@v5
+        with:
+          context: ${{ inputs.working_dir }}
+          file: ${{ inputs.working_dir }}/Dockerfile
+          push: true
+          tags: ${{ steps.local_meta.outputs.local_tag }}
+          provenance: false
+          sbom: false
+          build-args: |
+            BASE_IMAGE=${{ steps.base_image.outputs.base_image }}
+            PIP_INDEX_URL=${{ env.PIP_INDEX_URL }}
+            PIP_EXTRA_INDEX_URL=${{ env.PIP_EXTRA_INDEX_URL }}
+            UV_INDEX_URL=${{ env.UV_INDEX_URL }}
+            UV_EXTRA_INDEX_URL=${{ env.UV_EXTRA_INDEX_URL }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Export short SHA
+        id: sha
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          echo "short=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "✅ Short SHA: ${SHORT_SHA}"
+
+  # Legacy inline Helm update — only active when deploy_qa_v2 is explicitly set false.
+  # With this workflow's default (deploy_qa_v2: true) this job is always skipped.
+  # Kept for callers that pass deploy_qa_v2: false to opt out of v2 behaviour.
+  update-helm-values:
+    name: Update Helm Values (Local Image — v1 compat)
+    needs: build
+    runs-on: ${{ inputs.runner }}
+    if: inputs.helm_chart_path != '' && inputs.deploy_qa_v2 != true
+    permissions:
+      pull-requests: write
+    env:
+      HELM_VALUES_PATH: ${{ inputs.helm_chart_path }}
+      SERVICE_NAME: ${{ inputs.image_name }}
+    steps:
+      - name: Get local image tag from build job
+        id: get_tag
+        run: |
+          echo "local_tag=${{ needs.build.outputs.local_tag }}" >> $GITHUB_OUTPUT
+          echo "short_sha=${{ needs.build.outputs.short_sha }}" >> $GITHUB_OUTPUT
+
+      - name: Checkout keepsake-infra
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/keepsake-infra
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          path: infra
+
+      - name: Install yq
+        run: |
+          curl -sSL https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 -o yq
+          chmod +x yq
+          mkdir -p ~/.local/bin
+          mv yq ~/.local/bin/yq
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: Update Helm values with local registry image
+        working-directory: infra
+        env:
+          VALUES: ${{ env.HELM_VALUES_PATH }}
+          LOCAL_TAG: ${{ steps.get_tag.outputs.local_tag }}
+        run: |
+          set -euo pipefail
+          test -f "$VALUES"
+          if echo "$LOCAL_TAG" | grep -q "/"; then
+            IMAGE_AND_TAG=$(echo "$LOCAL_TAG" | cut -d'/' -f2-)
+            IMAGE_NAME=$(echo "$IMAGE_AND_TAG" | cut -d':' -f1)
+            IMAGE_TAG=$(echo "$IMAGE_AND_TAG" | cut -d':' -f2-)
+            if echo "$VALUES" | grep -qE "(text-decipher|image-decipher|video-decipher|audio-decipher|resume-pipeline|dagster-resume)" || \
+               echo "$IMAGE_NAME" | grep -qE "(text-decipher|image-decipher|video-decipher|audio-decipher|resume-pipeline)"; then
+              INTERNAL_REGISTRY="localhost:30500"
+            else
+              INTERNAL_REGISTRY="docker-registry-service.qa.svc.cluster.local:5000"
+            fi
+            FULL_REPOSITORY="${INTERNAL_REGISTRY}/${IMAGE_NAME}"
+          else
+            IMAGE_NAME=$(echo "$LOCAL_TAG" | cut -d':' -f1)
+            IMAGE_TAG=$(echo "$LOCAL_TAG" | cut -d':' -f2)
+            FULL_REPOSITORY="${IMAGE_NAME}"
+          fi
+          if yq e '.image.repository' "$VALUES" >/dev/null 2>&1; then
+            yq -i ".image.repository = \"${FULL_REPOSITORY}\"" "$VALUES"
+            yq -i ".image.tag = \"${IMAGE_TAG}\"" "$VALUES"
+          elif yq e '.image.tag' "$VALUES" >/dev/null 2>&1; then
+            yq -i ".image.repository = \"${FULL_REPOSITORY}\"" "$VALUES"
+            yq -i ".image.tag = \"${IMAGE_TAG}\"" "$VALUES"
+          else
+            echo "::error ::No known image fields in $VALUES"
+            exit 1
+          fi
+          yq -i '.image.pullPolicy = "Always"' "$VALUES" || true
+          echo "✅ Updated Helm values: repository=${FULL_REPOSITORY} tag=${IMAGE_TAG} pullPolicy=Always"
+
+      - name: Create PR with Helm chart update (local image)
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          path: infra
+          commit-message: "ci(${{ env.SERVICE_NAME }}): update to local image ${{ steps.get_tag.outputs.local_tag }}"
+          branch: "ci/${{ env.SERVICE_NAME }}-local-${{ steps.get_tag.outputs.short_sha }}"
+          title: "ci(${{ env.SERVICE_NAME }}): update to local image ${{ steps.get_tag.outputs.local_tag }}"
+          body: |
+            Automated Helm chart update for ${{ env.SERVICE_NAME }} to local registry image ${{ steps.get_tag.outputs.local_tag }}.
+
+            **Image Location:** `${{ steps.get_tag.outputs.local_tag }}`
+            **Registry:** `192.168.86.47:30500`
+          labels: automated
+          delete-branch: true
+
+  # ── v2 jobs ────────────────────────────────────────────────────────────────
+  # Active by default (deploy_qa_v2: true). All master-push only.
+
+  promote-ghcr:
+    name: Promote to GHCR (v2)
+    needs: build
+    if: >-
+      inputs.deploy_qa_v2 == true &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      inputs.promote_to_ghcr == true
+    permissions:
+      contents: read
+      packages: write
+    uses: dpkimball/keepsake-images/.github/workflows/promote-local-to-ghcr.yml@master
+    with:
+      image_name: ${{ inputs.image_name }}
+      short_sha: ${{ needs.build.outputs.short_sha }}
+      ghcr_repository: ${{ inputs.ghcr_image_name != '' && format('ghcr.io/{0}/{1}', github.repository_owner, inputs.ghcr_image_name) || '' }}
+    secrets:
+      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+  update-helm-v2:
+    # Brain / app-single: Helm uses GHCR image; waits for promote to succeed.
+    name: Update Helm v2 — GHCR image (brain/app-single)
+    needs: [build, promote-ghcr]
+    if: >-
+      inputs.deploy_qa_v2 == true &&
+      inputs.helm_chart_path != '' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      inputs.service_profile != 'decipher' &&
+      !(inputs.service_profile == '' && (contains(inputs.helm_chart_path, 'decipher') || contains(inputs.helm_chart_path, 'dagster-resume')))
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: dpkimball/keepsake-images/.github/workflows/update-helm-values-qa.yml@master
+    with:
+      helm_chart_path: ${{ inputs.helm_chart_path }}
+      image_repository: ${{ format('ghcr.io/{0}/{1}', github.repository_owner, inputs.ghcr_image_name || inputs.image_name) }}
+      image_tag: ${{ format('sha-{0}', needs.build.outputs.short_sha) }}
+      service_name: ${{ inputs.image_name }}
+    secrets:
+      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
+
+  update-helm-v2-local:
+    # Decipher: Helm uses localhost:30500 (kubelet NodePort); runs parallel to promote.
+    name: Update Helm v2 — local registry (decipher)
+    needs: build
+    if: >-
+      inputs.deploy_qa_v2 == true &&
+      inputs.helm_chart_path != '' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      (inputs.service_profile == 'decipher' || (inputs.service_profile == '' && (contains(inputs.helm_chart_path, 'decipher') || contains(inputs.helm_chart_path, 'dagster-resume'))))
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: dpkimball/keepsake-images/.github/workflows/update-helm-values-qa.yml@master
+    with:
+      helm_chart_path: ${{ inputs.helm_chart_path }}
+      image_repository: ${{ format('localhost:30500/{0}', inputs.image_name) }}
+      image_tag: ${{ format('sha-{0}', needs.build.outputs.short_sha) }}
+      service_name: ${{ inputs.image_name }}
+    secrets:
+      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}

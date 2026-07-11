@@ -1,5 +1,31 @@
 # Reusable Workflows Documentation
 
+## Workflow Library (spec 0040)
+
+Workflows are organized in three tiers. Consumers call tier-2 orchestrators only.
+
+| Tier | Role | Files |
+|------|------|-------|
+| 1 — Atomic helpers | Single-responsibility steps; not called by consumers for Helm | `promote-local-to-ghcr.yml`, `update-helm-values-qa.yml`, `build-qa-images-blue-green.yml` *(dual-image build only)* |
+| 2 — Orchestrators | Compose tier-1 helpers; consumers call these | `deploy-qa.yml` *(canonical)*, `deploy-qa-app-dual.yml` *(app stacks)*, `test-and-build-ai.yml` *(alias — `deploy_qa_v2: false` default)*, `test-build-publish-python-package.yml` |
+| 3 — Consumer workflows | Thin `workflow_call` + project-specific inputs | each app's `ci.yml` |
+
+```
+consumer ci.yml / update-qa-on-merge*.yml
+    └── deploy-qa.yml  (tier 2 — single image)
+            ├── promote-local-to-ghcr.yml  (tier 1)
+            └── update-helm-values-qa.yml  (tier 1, helm_scope: single-image)
+
+consumer update-qa-on-merge*.yml
+    └── deploy-qa-app-dual.yml  (tier 2 — backend + frontend)
+            ├── build-qa-images-blue-green.yml  (tier 1, unless skip_build)
+            └── update-helm-values-qa.yml  (tier 1, helm_scope: app-stack)
+```
+
+See `docs/deployment/qa-image-lifecycle.md` for the end-to-end QA image lifecycle.
+
+---
+
 ## Overview
 
 The `keepsake-images` repository provides comprehensive reusable GitHub Actions workflows that all Keepsake repos can use via `workflow_call`. These workflows combine multiple steps (test, build, publish) into single reusable workflows, eliminating duplication and ensuring consistent CI/CD patterns across the ecosystem.
@@ -81,7 +107,47 @@ jobs:
 
 ---
 
-### 2. `test-and-build-ai.yml`
+### 2. `deploy-qa.yml` *(canonical — use this for new consumers)*
+
+Canonical QA orchestrator. `deploy_qa_v2: true` by default. New consumers should call this directly. See usage example under `test-and-build-ai.yml`; replace `test-and-build-ai.yml` with `deploy-qa.yml` and drop `deploy_qa_v2`.
+
+---
+
+### 2b. `deploy-qa-app-dual.yml` *(app stacks — foreman, keepsake, dpk-dashboard)*
+
+Tier-2 orchestrator for backend + frontend QA apps. Composes `build-qa-images-blue-green` (unless `skip_build: true`) + `update-helm-values-qa` with `helm_scope: app-stack`.
+
+**Usage (merge deploy — foreman / keepsake):**
+```yaml
+jobs:
+  deploy-qa:
+    uses: dpkimball/keepsake-images/.github/workflows/deploy-qa-app-dual.yml@master
+    with:
+      stack_name: keepsake
+      backend_image_name: keepsake-backend
+      frontend_image_name: keepsake-frontend
+      backend_chart_path: charts/keepsake-backend/values-qa.yaml
+      frontend_chart_path: charts/keepsake-frontend/values-qa.yaml
+      prestart_chart_path: charts/keepsake-prestart/values-qa.yaml
+    secrets:
+      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
+```
+
+**Usage (Helm-only — dpk-dashboard, images built on PR):**
+```yaml
+    with:
+      stack_name: dpk-dashboard
+      skip_build: true
+      image_tag: qa-blue-abc1234
+      branch_slug: abc1234
+      # ... chart paths and image names
+```
+
+---
+
+### 3. `test-and-build-ai.yml` *(alias — existing callers; `deploy_qa_v2: false` default)*
+
+> Thin alias for `deploy-qa.yml`. Existing callers continue working unchanged. The `deploy_qa_v2` default flips to `true` in the P3 release window (paired with keepsake-brain migration).
 
 **Comprehensive workflow** for AI modules that combines testing and Docker image building. Used by `image-ai`, `audio-ai`, `video-ai`, `text-ai`, and other AI modules.
 
@@ -115,6 +181,11 @@ jobs:
 - `docker_registry` (optional): Docker registry (default: `ghcr.io`)
 - `runner` (optional): Runner type (default: `self-hosted`)
 - `setup_test_dependencies_action` (optional): Path to custom setup action for test dependencies (e.g., `./.github/actions/setup-test-dependencies`)
+- `helm_chart_path` (optional): Path to Helm values file in keepsake-infra. If set, creates an infra PR on master push.
+- `deploy_qa_v2` (optional, default `false`): Enable v2 promote + extracted Helm (spec 0040). Set `true` to opt in.
+- `service_profile` (optional): `decipher` | `brain` | `app-single`. Auto-detected when empty.
+- `promote_to_ghcr` (optional, default `true`): Push sha + mutable tags to GHCR on master push (v2 only).
+- `ghcr_image_name` (optional): Override GHCR package name when it differs from `image_name` (v2 only).
 
 **Jobs:**
 - `test`: Runs tests with pytest, generates coverage
@@ -200,9 +271,9 @@ jobs:
 
 ---
 
-### 3. `build-qa-images-blue-green.yml`
+### 4. `build-qa-images-blue-green.yml` *(tier 1 — dual-image build; do not use for Helm)*
 
-**Comprehensive workflow** for building Docker images with blue/green deployment support. Creates images tagged for QA environments: `qa-blue`, `qa-green`, `qa-latest`. Used by `keepsake`, `dpk-dashboard`, and other services that need blue/green deployments.
+**Tier-1 build helper** for backend + frontend QA images with blue/green tags (`qa-blue-{sha}`, etc.). Prefer calling via `deploy-qa-app-dual.yml` on merge; PR workflows may call directly through `_build-qa-images.yml`.
 
 **Usage:**
 ```yaml
@@ -290,84 +361,6 @@ jobs:
 
 ---
 
-### 4. `create-infra-pr.yml`
-
-**Reusable workflow** for creating PRs in `keepsake-infra` to update Helm values files. Used by PR workflows (like `keepsake` PR CI) and can replace direct commit approaches (like `dpk`).
-
-**Usage:**
-```yaml
-jobs:
-  infra-pr:
-    needs: e2e
-    if: success()
-    uses: dpkimball/keepsake-images/.github/workflows/create-infra-pr.yml@master
-    with:
-      backend_image_tag: pr-123-abc1234
-      frontend_image_tag: pr-123-abc1234
-      backend_image_repo: ghcr.io/dpkimball/keepsake-backend
-      frontend_image_repo: ghcr.io/dpkimball/keepsake-frontend
-      backend_chart_path: charts/keepsake-backend/values-qa.yaml
-      frontend_chart_path: charts/keepsake-frontend/values-qa.yaml
-      prestart_chart_path: charts/keepsake-prestart/values-qa.yaml
-      pr_title: "QA: bump backend/frontend to pr-123-abc1234 (PR #123)"
-      pr_branch: chore/qa-bump-123-abc1234
-      pr_labels: qa,automation
-      source_pr_number: "123"
-      source_sha: abc1234
-    secrets:
-      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
-```
-
-**Inputs:**
-- `backend_image_tag` (required): Backend image tag
-- `frontend_image_tag` (required): Frontend image tag
-- `prestart_image_tag` (optional): Prestart image tag (defaults to backend tag)
-- `backend_image_repo` (required): Backend image repository
-- `frontend_image_repo` (required): Frontend image repository
-- `backend_chart_path` (required): Path to backend Helm values file
-- `frontend_chart_path` (required): Path to frontend Helm values file
-- `prestart_chart_path` (optional): Path to prestart Helm values file
-- `pr_title` (required): PR title
-- `pr_body` (optional): PR body (auto-generated if not provided)
-- `pr_branch` (required): Branch name for the PR
-- `pr_labels` (optional): Comma-separated PR labels (default: `qa,automation`)
-- `commit_message` (optional): Commit message (auto-generated if not provided)
-- `source_pr_number` (optional): Source PR number (for PR workflows)
-- `source_sha` (optional): Source commit SHA
-- `source_repo` (optional): Source repository (default: `github.repository`)
-
-**Features:**
-- Automatically updates Helm values files with new image tags
-- Supports multiple chart formats (tag on same line or separate lines)
-- Auto-generates PR body and commit message if not provided
-- Validates PAT token before attempting operations
-- Creates PRs in `keepsake-infra` repository
-
-**Secrets:**
-- `PAT_WORKFLOWGITACTION` (required): GitHub token for creating PRs
-
-**Example for dpk (replacing direct commit):**
-```yaml
-jobs:
-  update-helm-values:
-    needs: build-and-push
-    uses: dpkimball/keepsake-images/.github/workflows/create-infra-pr.yml@master
-    with:
-      backend_image_tag: sha-${{ needs.build-and-push.outputs.short }}
-      frontend_image_tag: sha-${{ needs.build-and-push.outputs.short }}
-      backend_image_repo: ghcr.io/dpkimball/dpk
-      frontend_image_repo: ghcr.io/dpkimball/dpk
-      backend_chart_path: charts/dpk/values-qa.yaml
-      frontend_chart_path: charts/dpk/values-qa.yaml
-      pr_title: "🤖 QA: Update dpk image to sha-${{ needs.build-and-push.outputs.short }}"
-      pr_branch: ci/dpk-update-${{ needs.build-and-push.outputs.short }}
-      source_sha: ${{ github.sha }}
-    secrets:
-      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
-```
-
----
-
 ## Contributing
 
 When adding new reusable workflows:
@@ -377,6 +370,26 @@ When adding new reusable workflows:
 3. Add examples
 4. Update requirements-gathering.md if needed
 5. Test with at least one consuming repo
+
+---
+
+---
+
+### Tier-1 helpers (do not call from consumer repos)
+
+#### `promote-local-to-ghcr.yml`
+
+Pulls a local-registry image by SHA tag, pushes the required `sha-{short_sha}` tag to GHCR (hard fail on error), then pushes mutable `latest` + branch tags with `continue-on-error`. Called by orchestrators only.
+
+**Inputs:** `image_name` (required), `short_sha` (required), `local_registry`, `ghcr_repository`, `promote_tag`, `push_mutable_tags`, `runner`
+
+**Outputs:** `ghcr_tag`, `promote_succeeded`
+
+#### `update-helm-values-qa.yml`
+
+Updates Helm values in keepsake-infra and opens a PR via `peter-evans/create-pull-request@v6`. Supports `helm_scope: single-image` (decipher, brain) and `helm_scope: app-stack` (foreman, keepsake, dpk-dashboard via `deploy-qa-app-dual`).
+
+**Inputs:** `helm_chart_path` (required), `image_repository` (required), `image_tag` (required), `service_name` (required), `runner`
 
 ---
 

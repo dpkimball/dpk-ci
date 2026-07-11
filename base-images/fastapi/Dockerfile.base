@@ -1,12 +1,12 @@
 # Base image for FastAPI services
-# Contains Python 3.10, uv, OS dependencies, and public FastAPI dependencies
+# Contains Python 3.12, uv, OS dependencies, and public FastAPI dependencies
 # Does NOT contain application code or private PyPI dependencies
-# 
+#
 # Usage: Build and push to GHCR, then use as BASE_IMAGE in FastAPI service Dockerfiles
-#   docker build -f Dockerfile.base -t ghcr.io/dpkimball/keepsake-fastapi:latest .
-#   docker push ghcr.io/dpkimball/keepsake-fastapi:latest
+#   docker build -f Dockerfile.base -t ghcr.io/dpkimball/keepsake-fastapi:py312-deps-<hash> .
 
-FROM python:3.10
+ARG PYTHON_VERSION=3.12
+FROM python:${PYTHON_VERSION}-slim
 
 # Install required system dependencies for Mediapipe & OpenCV
 RUN apt-get update && apt-get install -y \
@@ -17,41 +17,26 @@ RUN apt-get update && apt-get install -y \
     python3-opencv \
     && rm -rf /var/lib/apt/lists/*
 
-# Ensure unbuffered output
 ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app/
 
-# Install uv using pip
 RUN pip install uv
 
-# Place executables in the environment at the front of the path
 ENV PATH="/app/.venv/bin:$PATH"
-
-# Compile bytecode
 ENV UV_COMPILE_BYTECODE=1
-
-# uv Cache
 ENV UV_LINK_MODE=copy
+# Use system Python from the image (readable by non-root prestart); do not download managed Python.
+ENV UV_PYTHON_PREFERENCE=only-system
 
-# Accept build arguments for PyPI access (can be overridden at build time)
 ARG UV_INDEX_URL
 ARG UV_EXTRA_INDEX_URL
-
-# Set environment variables for PyPI access
 ENV UV_INDEX_URL=${UV_INDEX_URL}
 ENV UV_EXTRA_INDEX_URL=${UV_EXTRA_INDEX_URL}
 
-# Copy only dependency files (triggers rebuild only when dependencies change)
 COPY pyproject.toml uv.lock /app/
 
-# Install dependencies only (no project code)
-# This creates the virtual environment with all dependencies
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --no-install-project --frozen
 
 ENV PYTHONPATH=/app
-
-# This base image contains all dependencies but no application code
-# The actual Dockerfile will copy code and sync the project on top of this
-

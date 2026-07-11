@@ -31,15 +31,15 @@ on:
       
       # Python configuration
       python_version:
-        description: 'Python version for build (default: 3.11)'
+        description: 'Python version for build (default: 3.12)'
         required: false
         type: string
-        default: '3.11'
+        default: '3.12'
       python_versions:
-        description: 'Python versions for matrix testing (JSON array, default: ["3.10", "3.11", "3.12"])'
+        description: 'Python versions for matrix testing (JSON array, default: ["3.12", "3.13", "3.14"])'
         required: false
         type: string
-        default: '["3.10", "3.11", "3.12"]'
+        default: '["3.12", "3.13", "3.14"]'
       python_versions_to_build:
         description: 'Python versions to build wheels for (JSON array, default: uses python_version as single item)'
         required: false
@@ -280,7 +280,6 @@ jobs:
       - name: Run tests
         env:
           PRIVATE_LLM_URL: ${{ secrets.PRIVATE_LLM_URL }}
-          MISTRAL_URL: ${{ secrets.PRIVATE_LLM_URL }}
         run: |
           if [ -z "${{ inputs.test_paths }}" ]; then
             echo "⚠️  test_paths is empty, skipping tests"

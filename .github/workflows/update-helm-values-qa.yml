@@ -1,0 +1,198 @@
+name: Update Helm Values QA (Tier 1)
+
+# Tier-1 reusable — called by deploy-qa.yml / deploy-qa-app-dual.yml only.
+# helm_scope: single-image (default) | app-stack (P5 multi-chart qa-blue tags)
+# Do not call directly from consumer repos.
+# Spec: keepsake-codev/specs/0040-unified-qa-image-deploy.md
+
+on:
+  workflow_call:
+    inputs:
+      helm_scope:
+        description: 'single-image (one chart) or app-stack (backend + frontend + optional prestart)'
+        required: false
+        type: string
+        default: 'single-image'
+      # --- single-image (existing) ---
+      helm_chart_path:
+        description: 'Path to Helm values file in keepsake-infra (single-image mode)'
+        required: false
+        type: string
+        default: ''
+      image_repository:
+        description: 'Full image repository without tag (single-image mode)'
+        required: false
+        type: string
+        default: ''
+      image_tag:
+        description: 'Image tag (single-image: sha-*; app-stack: qa-blue-{sha})'
+        required: true
+        type: string
+      service_name:
+        description: 'Service identifier for PR branch/title (single-image mode)'
+        required: false
+        type: string
+        default: ''
+      # --- app-stack (P5) ---
+      stack_name:
+        description: 'Stack name for PR title (app-stack mode, e.g. foreman)'
+        required: false
+        type: string
+        default: ''
+      backend_chart_path:
+        required: false
+        type: string
+        default: ''
+      frontend_chart_path:
+        required: false
+        type: string
+        default: ''
+      prestart_chart_path:
+        required: false
+        type: string
+        default: ''
+      backend_image_name:
+        required: false
+        type: string
+        default: ''
+      frontend_image_name:
+        required: false
+        type: string
+        default: ''
+      registry:
+        required: false
+        type: string
+        default: 'ghcr.io'
+      registry_owner:
+        required: false
+        type: string
+        default: ''
+      branch_slug:
+        description: 'Infra PR branch suffix (app-stack mode, e.g. short SHA)'
+        required: false
+        type: string
+        default: ''
+      runner:
+        description: 'Runner label'
+        required: false
+        type: string
+        default: 'ubuntu-latest'
+    secrets:
+      PAT_WORKFLOWGITACTION:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  update-helm:
+    name: Helm PR — ${{ inputs.helm_scope == 'app-stack' && inputs.stack_name || inputs.service_name }} → ${{ inputs.image_tag }}
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      pull-requests: write
+
+    steps:
+      - name: Checkout keepsake-infra
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/keepsake-infra
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          path: infra
+
+      - name: Install yq
+        run: |
+          curl -sSL https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 -o yq
+          chmod +x yq && sudo mv yq /usr/local/bin/yq
+
+      - name: Update image fields (single-image)
+        if: inputs.helm_scope != 'app-stack'
+        working-directory: infra
+        env:
+          VALUES: ${{ inputs.helm_chart_path }}
+          REPO: ${{ inputs.image_repository }}
+          TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          test -f "$VALUES"
+          if yq e '.image.repository' "$VALUES" >/dev/null 2>&1; then
+            yq -i '.image.repository = env(REPO)' "$VALUES"
+            yq -i '.image.tag = env(TAG)' "$VALUES"
+          elif yq e '.image.tag' "$VALUES" >/dev/null 2>&1; then
+            yq -i '.image.repository = env(REPO)' "$VALUES"
+            yq -i '.image.tag = env(TAG)' "$VALUES"
+          else
+            echo "::error ::No .image.repository or .image.tag in $VALUES"
+            exit 1
+          fi
+          yq -i '.image.pullPolicy = "Always"' "$VALUES" || true
+          echo "✅ Updated $VALUES: repository=${REPO} tag=${TAG} pullPolicy=Always"
+
+      - name: Update image tags (app-stack)
+        if: inputs.helm_scope == 'app-stack'
+        working-directory: infra
+        env:
+          TAG: ${{ inputs.image_tag }}
+          BACKEND_CHART: ${{ inputs.backend_chart_path }}
+          FRONTEND_CHART: ${{ inputs.frontend_chart_path }}
+          PRESTART_CHART: ${{ inputs.prestart_chart_path }}
+        run: |
+          set -euo pipefail
+          update_chart() {
+            local chart="$1"
+            test -f "$chart"
+            yq -i '.image.tag = env(TAG)' "$chart"
+            yq -i '.image.pullPolicy = "Always"' "$chart" || true
+            echo "✅ Updated ${chart} → tag=${TAG}"
+          }
+          update_chart "$BACKEND_CHART"
+          update_chart "$FRONTEND_CHART"
+          if [[ -n "${PRESTART_CHART:-}" ]]; then
+            update_chart "$PRESTART_CHART"
+          fi
+          echo ""
+          git diff "$BACKEND_CHART" "$FRONTEND_CHART" ${PRESTART_CHART:+"$PRESTART_CHART"} || true
+
+      - name: Create PR in keepsake-infra (single-image)
+        if: inputs.helm_scope != 'app-stack'
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          path: infra
+          commit-message: "ci(${{ inputs.service_name }}): update image to ${{ inputs.image_tag }}"
+          branch: "ci/${{ inputs.service_name }}-${{ inputs.image_tag }}"
+          title: "ci(${{ inputs.service_name }}): update image to ${{ inputs.image_tag }}"
+          body: |
+            Automated Helm values update for **${{ inputs.service_name }}**.
+
+            | Field | Value |
+            |-------|-------|
+            | Repository | `${{ inputs.image_repository }}` |
+            | Tag | `${{ inputs.image_tag }}` |
+            | Values file | `${{ inputs.helm_chart_path }}` |
+
+            Triggered by: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          labels: automated
+          delete-branch: true
+
+      - name: Create PR in keepsake-infra (app-stack)
+        if: inputs.helm_scope == 'app-stack'
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ secrets.PAT_WORKFLOWGITACTION }}
+          path: infra
+          commit-message: "🤖 ci(qa): update ${{ inputs.stack_name }} image tags to ${{ inputs.image_tag }}"
+          branch: "ci/${{ inputs.stack_name }}-qa-update-${{ inputs.branch_slug != '' && inputs.branch_slug || inputs.image_tag }}"
+          title: "🤖 QA: Update ${{ inputs.stack_name }} image tags to ${{ inputs.image_tag }}"
+          body: |
+            Automated app-stack Helm update for **${{ inputs.stack_name }}** (spec 0040 P5).
+
+            | Image | Tag |
+            |-------|-----|
+            | `${{ inputs.registry }}/${{ inputs.registry_owner != '' && inputs.registry_owner || github.repository_owner }}/${{ inputs.backend_image_name }}` | `${{ inputs.image_tag }}` |
+            | `${{ inputs.registry }}/${{ inputs.registry_owner != '' && inputs.registry_owner || github.repository_owner }}/${{ inputs.frontend_image_name }}` | `${{ inputs.image_tag }}` |
+
+            **Charts:** `${{ inputs.backend_chart_path }}`, `${{ inputs.frontend_chart_path }}`${{ inputs.prestart_chart_path != '' && format(', `{0}`', inputs.prestart_chart_path) || '' }}
+
+            Triggered by: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          labels: qa,automation,ci
+          delete-branch: true

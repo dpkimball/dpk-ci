@@ -16,4 +16,3 @@ RUN npm ci
 RUN npx playwright install --with-deps || true
 
 # This stage will be used by both production and test images
-

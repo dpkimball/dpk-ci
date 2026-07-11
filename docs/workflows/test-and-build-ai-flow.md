@@ -140,22 +140,20 @@ flowchart TD
    - PR can be merged to test in QA with local image
    - ArgoCD syncs when PR is merged (uses local image)
 
-### Promotion Flow (Separate Workflow)
-When ready to promote local image to GHCR:
+### Promotion Flow (v2 — `deploy_qa_v2: true`)
 
-1. **Trigger Promotion Workflow** (`promote-image-to-ghcr.yml`):
-   - Can be triggered via `workflow_dispatch` or PR comment
-   - Takes local image tag as input (e.g., `text-decipher:sha-abc1234`)
+With `deploy_qa_v2: true`, promotion runs automatically on every master push via the `promote-ghcr` job, which calls the tier-1 `promote-local-to-ghcr.yml` helper:
 
-2. **Promotion Steps**:
-   - Verifies local image exists
-   - Logs into GHCR
-   - Tags local image with GHCR tags: `ghcr.io/.../sha-{sha}`, `latest`
-   - **🚀 Pushes to GHCR**
-   - Updates Helm chart to use GHCR image (if `helm_chart_path` provided)
-   - Sets `pullPolicy: Always` for GHCR images
-   - Creates PR in `keepsake-infra` with GHCR image reference
-   - ArgoCD syncs when PR is merged (uses GHCR image)
+1. Login to GHCR with PAT.
+2. `docker pull {local_registry}/{image}:sha-{sha}`.
+3. Tag + push `ghcr.io/{owner}/{image}:sha-{sha}` — **hard fail on error**.
+4. Re-login GHCR; push `latest` + `{branch}` with `continue-on-error`.
+
+A mutable-tag failure does not fail the job or block the Helm PR (the required `sha-{sha}` tag already succeeded). See `docs/deployment/qa-image-lifecycle.md` for the full per-profile dependency rules.
+
+### Promotion Flow (legacy — `promote-image-to-ghcr.yml`)
+
+> **Deprecated 2026-05-31.** This stub workflow exits 1 and must not be called. It was planned but never wired to a production caller. Use `deploy_qa_v2: true` with the tier-1 `promote-local-to-ghcr.yml` helper instead.
 
 ## Key Timing Points
 
@@ -201,25 +199,28 @@ When ready to promote local image to GHCR:
 6. **Async Helm Updates**: Helm chart PR creation doesn't block build completion
 7. **Consistent with DEV**: Same local-first pattern as DEV environment
 
-## Promotion Workflow
+## v2 Opt-In (spec 0040)
 
-The `promote-image-to-ghcr.yml` reusable workflow can be called to promote a tested local image to GHCR:
+Set `deploy_qa_v2: true` in your `workflow_call` to enable automatic promote + extracted Helm:
 
 ```yaml
 jobs:
-  promote:
-    uses: dpkimball/keepsake-images/.github/workflows/promote-image-to-ghcr.yml@master
+  ci:
+    uses: dpkimball/keepsake-images/.github/workflows/test-and-build-ai.yml@master
     with:
-      image_name: "text-decipher"
-      local_image_tag: "text-decipher:sha-abc1234"
-      helm_chart_path: "charts/dagster-text-decipher/values-qa.yaml"
-    secrets:
-      PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
+      project_name: keepsake-brain
+      image_name: keepsake-brain
+      working_dir: .
+      test_dir: tests/
+      helm_chart_path: charts/langgraph/values-qa.yaml
+      deploy_qa_v2: true
+      service_profile: brain   # decipher | brain | app-single (auto-detected if omitted)
+    secrets: inherit
 ```
 
-This workflow:
-1. Verifies local image exists
-2. Tags and pushes to GHCR
-3. Optionally updates Helm chart to use GHCR image
-4. Creates PR in `keepsake-infra` with GHCR image reference
+With v2 enabled, on master push:
+- `promote-ghcr` → `promote-local-to-ghcr.yml` (tier 1)
+- `update-helm-v2` → `update-helm-values-qa.yml` (tier 1)
+
+After P2, consumers should switch to `deploy-qa.yml` directly (v2 on by default).
 
