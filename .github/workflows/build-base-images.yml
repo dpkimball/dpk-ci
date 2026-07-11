@@ -30,8 +30,8 @@ env:
   IMAGE_REPO_FRONTEND_BASE: ghcr.io/${{ github.repository_owner }}/keepsake-frontend-base
 
 concurrency:
-  group: build-base-images
-  cancel-in-progress: true  # Cancel outdated runs when new commits are pushed
+  group: build-base-images-${{ github.ref }}
+  cancel-in-progress: true  # Cancel outdated runs on the same branch only
 
 jobs:
   build-fastapi-base:
