@@ -109,7 +109,7 @@ on:
       PAT_WORKFLOWGITACTION:
         required: true
       PAT_INFRA_PR:
-        required: false
+        required: true
       HUGGINGFACE_HUB_TOKEN:
         required: false
 
