@@ -43,6 +43,8 @@ on:
     secrets:
       PAT_WORKFLOWGITACTION:
         required: true
+      PAT_INFRA_PR:
+        required: false
     outputs:
       ghcr_tag:
         description: 'Full GHCR tag that was pushed (e.g. ghcr.io/owner/image:sha-abc1234)'

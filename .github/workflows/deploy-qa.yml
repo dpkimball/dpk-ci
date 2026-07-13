@@ -491,6 +491,7 @@ jobs:
       ghcr_repository: ${{ inputs.ghcr_image_name != '' && format('ghcr.io/{0}/{1}', github.repository_owner, inputs.ghcr_image_name) || '' }}
     secrets:
       PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
+      PAT_INFRA_PR: ${{ secrets.PAT_INFRA_PR }}
 
   update-helm-v2:
     # Brain / app-single: Helm uses GHCR image; waits for promote to succeed.
