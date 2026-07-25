@@ -167,7 +167,6 @@ jobs:
       vendor_script: ${{ inputs.vendor_script }}
     secrets:
       PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
-      PAT_INFRA_PR: ${{ secrets.PAT_INFRA_PR }}
       PRIVATE_PYPI_URL: ${{ secrets.PRIVATE_PYPI_URL }}
       PRIVATE_PYPI_USERNAME: ${{ secrets.PRIVATE_PYPI_USERNAME }}
       PRIVATE_PYPI_PASSWORD: ${{ secrets.PRIVATE_PYPI_PASSWORD }}
