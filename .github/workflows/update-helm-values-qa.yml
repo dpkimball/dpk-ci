@@ -15,7 +15,7 @@ on:
         default: 'single-image'
       # --- single-image (existing) ---
       helm_chart_path:
-        description: 'Path to Helm values file in keepsake-infra (single-image mode)'
+        description: 'Path to Helm values file in dpk-infra (single-image mode)'
         required: false
         type: string
         default: ''
@@ -79,7 +79,7 @@ on:
         default: 'ubuntu-latest'
     secrets:
       PAT_INFRA_PR:
-        description: 'PAT for automated keepsake-infra Helm PRs (must not be a personal account token)'
+        description: 'PAT for automated dpk-infra Helm PRs (must not be a personal account token)'
         required: true
 
 permissions:
@@ -93,10 +93,10 @@ jobs:
       pull-requests: write
 
     steps:
-      - name: Checkout keepsake-infra
+      - name: Checkout dpk-infra
         uses: actions/checkout@v4
         with:
-          repository: ${{ github.repository_owner }}/keepsake-infra
+          repository: ${{ github.repository_owner }}/dpk-infra
           token: ${{ secrets.PAT_INFRA_PR }}
           path: infra
 
@@ -153,7 +153,7 @@ jobs:
           echo ""
           git diff "$BACKEND_CHART" "$FRONTEND_CHART" ${PRESTART_CHART:+"$PRESTART_CHART"} || true
 
-      - name: Create PR in keepsake-infra (single-image)
+      - name: Create PR in dpk-infra (single-image)
         if: inputs.helm_scope != 'app-stack'
         uses: peter-evans/create-pull-request@v6
         with:
@@ -175,7 +175,7 @@ jobs:
           labels: automated
           delete-branch: true
 
-      - name: Create PR in keepsake-infra (app-stack)
+      - name: Create PR in dpk-infra (app-stack)
         if: inputs.helm_scope == 'app-stack'
         uses: peter-evans/create-pull-request@v6
         with:

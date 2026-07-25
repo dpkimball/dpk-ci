@@ -56,12 +56,12 @@ flowchart TD
     HelmCheck -->|Yes| HelmUpdate[Update Helm Values Job]
     HelmCheck -->|No| EndNoHelm([✅ Workflow Complete])
     
-    HelmUpdate --> HelmCheckout["Checkout keepsake-infra<br/>(separate repo)"]
+    HelmUpdate --> HelmCheckout["Checkout dpk-infra<br/>(separate repo)"]
     HelmCheckout --> HelmUpdateFile["Update Helm values file<br/>with local image tag"]
     HelmUpdateFile --> HelmSetPullPolicy["Set pullPolicy: Never<br/>(local image)"]
     HelmSetPullPolicy --> HelmCommit["Create branch & commit<br/>ci/{service}-local-{sha}"]
-    HelmCommit --> HelmPushBranch["Push branch to keepsake-infra"]
-    HelmPushBranch --> HelmCreatePR["📝 Create PR in keepsake-infra<br/>(references local image)"]
+    HelmCommit --> HelmPushBranch["Push branch to dpk-infra"]
+    HelmPushBranch --> HelmCreatePR["📝 Create PR in dpk-infra<br/>(references local image)"]
     HelmCreatePR --> HelmPRSuccess(["✅ Helm Chart PR Created<br/>(test with local image)"])
     
     %% Promotion Flow (separate workflow)
@@ -130,13 +130,13 @@ flowchart TD
 
 3. **Update Helm Values Job** (if `helm_chart_path` provided):
    - **Runs asynchronously after build completes**
-   - Checks out `keepsake-infra` repository
+   - Checks out `dpk-infra` repository
    - Updates Helm values file with **local image tag** (no registry prefix)
    - Sets `pullPolicy: Never` (uses local image)
    - Creates branch: `ci/{service}-local-{sha}`
    - Commits changes
-   - Pushes branch to `keepsake-infra`
-   - **📝 Creates PR in keepsake-infra** (references local image)
+   - Pushes branch to `dpk-infra`
+   - **📝 Creates PR in dpk-infra** (references local image)
    - PR can be merged to test in QA with local image
    - ArgoCD syncs when PR is merged (uses local image)
 
@@ -174,7 +174,7 @@ A mutable-tag failure does not fail the job or block the Helm PR (the required `
 - **On push to master** (if `helm_chart_path` provided)
 - **References local image** (no registry prefix, `pullPolicy: Never`)
 - **Runs after local build completes** (non-blocking)
-- **Creates PR in `keepsake-infra` repository** (not in source repo)
+- **Creates PR in `dpk-infra` repository** (not in source repo)
 - **Lightweight operation** - PR creation avoids GitHub throttling
 - **Async process** - Build workflow completes quickly, Helm update happens separately
 

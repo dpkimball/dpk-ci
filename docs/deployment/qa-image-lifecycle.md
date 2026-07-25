@@ -12,7 +12,7 @@ push to master
   └── build → local registry (192.168.86.47:30500/{image}:sha-{sha})
         ├── promote-local-to-ghcr  →  ghcr.io/{owner}/{image}:sha-{sha}  (required)
         │                             ghcr.io/{owner}/{image}:latest       (optional)
-        └── update-helm-values-qa →  keepsake-infra PR (merge → ArgoCD sync)
+        └── update-helm-values-qa →  dpk-infra PR (merge → ArgoCD sync)
 ```
 
 ## Service profiles
@@ -33,7 +33,7 @@ Profile is auto-detected when `service_profile` input is empty:
 | Tier | Workflow | Role |
 |------|----------|------|
 | 1 | `promote-local-to-ghcr.yml` | Pull `sha-*` from local registry → push GHCR (required tag + optional mutable) |
-| 1 | `update-helm-values-qa.yml` | Bump `values-qa.yaml` in keepsake-infra → automated PR |
+| 1 | `update-helm-values-qa.yml` | Bump `values-qa.yaml` in dpk-infra → automated PR |
 | 2 | `deploy-qa.yml` | Canonical orchestrator (test, build, promote, helm v2) |
 | 2 | `deploy-qa-app-dual.yml` | App-stack orchestrator (blue/green build + Helm PR) — P5 |
 | 2 | `test-and-build-ai.yml` | Thin alias → `deploy-qa.yml` (`deploy_qa_v2: true` default) |
