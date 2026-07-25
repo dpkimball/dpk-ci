@@ -72,4 +72,4 @@ Decipher services on `deploy-qa` also promote to GHCR on master push (mirror); Q
 | P5 | Done | `deploy-qa-app-dual.yml` + `skip_build`; foreman, keepsake, dpk-dashboard on master |
 | P6 | Done | Deleted `update-qa-on-merge.yml`, `create-infra-pr.yml`; `build-qa-images-blue-green` is tier-1 build-only |
 
-Spec / plan: `keepsake-codev` **0040** (`integrated`).
+Spec / plan: `dpk-codev` **0040** (`integrated`).
