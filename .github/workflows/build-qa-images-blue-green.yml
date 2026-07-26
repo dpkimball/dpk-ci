@@ -490,7 +490,7 @@ jobs:
 
   build-summary:
     needs: build-qa-images
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - name: Build Summary
         run: |

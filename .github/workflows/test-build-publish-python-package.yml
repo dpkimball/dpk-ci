@@ -105,20 +105,20 @@ on:
         type: string
         default: 'self-hosted'
       build_runner:
-        description: 'Runner for build job (default: ubuntu-latest)'
+        description: 'Runner for build job (default: self-hosted)'
         required: false
         type: string
-        default: 'ubuntu-latest'
+        default: 'self-hosted'
       publish_runner:
         description: 'Runner for publish job (default: self-hosted)'
         required: false
         type: string
         default: 'self-hosted'
       lint_runner:
-        description: 'Runner for lint job (default: ubuntu-latest)'
+        description: 'Runner for lint job (default: self-hosted)'
         required: false
         type: string
-        default: 'ubuntu-latest'
+        default: 'self-hosted'
       
       # Artifact configuration
       wheel_artifact_name:

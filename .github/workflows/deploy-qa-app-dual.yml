@@ -191,6 +191,6 @@ jobs:
       registry: ${{ inputs.registry }}
       registry_owner: ${{ inputs.registry_owner }}
       branch_slug: ${{ inputs.branch_slug != '' && inputs.branch_slug || needs.build.outputs.short }}
-      runner: ubuntu-latest
+      runner: self-hosted
     secrets:
       PAT_INFRA_PR: ${{ secrets.PAT_INFRA_PR }}
