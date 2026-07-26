@@ -1,0 +1,31 @@
+# Consumer workflow: run security-audit on pull requests and default-branch pushes.
+# Generated from security-audit/workflows/templates/security-audit-pr.yml — prefer sync-pr-workflows.py.
+
+name: Security Audit
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+
+concurrency:
+  group: security-audit-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  security-audit:
+    uses: dpkimball/security-audit/.github/workflows/audit-repository.yml@master
+    with:
+      repository-name: keepsake-images
+      repository-classification: high
+      full-history: false
+      audit-mode: ${{ github.event_name == 'pull_request' && 'pull-request' || (github.event_name == 'push' && 'default-branch' || 'manual') }}
+      create-issues: false
+    secrets:
+      audit-token: ${{ secrets.SECURITY_AUDIT_READ_TOKEN || secrets.PAT_WORKFLOWGITACTION }}
