@@ -42,6 +42,7 @@ jobs:
           GH_TOKEN: ${{ secrets.SECURITY_AUDIT_READ_TOKEN || secrets.PAT_WORKFLOWGITACTION }}
         run: |
           set -euo pipefail
+          export PATH="${HOME}/.local/bin:${PATH}"
           CORRELATION="${{ github.run_id }}"
           AUDIT_MODE="${{ github.event_name == 'pull_request' && 'pull-request' || (github.event_name == 'push' && 'default-branch' || 'manual') }}"
 
@@ -63,6 +64,7 @@ jobs:
           GH_TOKEN: ${{ secrets.SECURITY_AUDIT_READ_TOKEN || secrets.PAT_WORKFLOWGITACTION }}
         run: |
           set -euo pipefail
+          export PATH="${HOME}/.local/bin:${PATH}"
           CORRELATION="${{ steps.trigger.outputs.correlation }}"
           MARKER="[caller:${CORRELATION}]"
           RUN_ID=""
