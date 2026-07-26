@@ -1,5 +1,7 @@
 # Keepsake Base Images & Reusable Workflows
 
+[![Build and Push Base Images](https://github.com/dpkimball/keepsake-images/actions/workflows/build-base-images.yml/badge.svg)](https://github.com/dpkimball/keepsake-images/actions/workflows/build-base-images.yml)
+
 This repository is the **central source of truth** for:
 1. **Base Docker images** used across all Keepsake services
 2. **Reusable GitHub Actions workflows** for consistent CI/CD across all repos
