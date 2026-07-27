@@ -484,10 +484,12 @@ jobs:
 
       - name: Build wheel
         run: |
+          # Packages often put `build` in optional develop extras, not --extra test.
+          # --with build ensures python -m build works after uv sync --dev --extra test.
           if [ "${{ inputs.build_wheel_only }}" = "true" ]; then
-            uv run python -m build --wheel
+            uv run --with build python -m build --wheel
           else
-            uv run python -m build
+            uv run --with build python -m build
           fi
 
       - name: Upload wheel artifact
