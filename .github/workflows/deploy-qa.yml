@@ -72,7 +72,7 @@ on:
 
       # Optional: Helm chart update configuration
       helm_chart_path:
-        description: 'Path to Helm values file in keepsake-infra (e.g., charts/dagster-text-decipher/values-qa.yaml). If not provided, Helm chart will not be updated.'
+        description: 'Path to Helm values file in dpk-infra (e.g., charts/dagster-text-decipher/values-qa.yaml). If not provided, Helm chart will not be updated.'
         required: false
         type: string
         default: ''
@@ -372,8 +372,11 @@ jobs:
             PIP_EXTRA_INDEX_URL=${{ env.PIP_EXTRA_INDEX_URL }}
             UV_INDEX_URL=${{ env.UV_INDEX_URL }}
             UV_EXTRA_INDEX_URL=${{ env.UV_EXTRA_INDEX_URL }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Self-hosted QA builds push multi-GB AI images; type=gha cache export
+          # routinely hangs past the image push (GHA cache size/latency limits).
+          # Use the local registry for buildcache instead.
+          cache-from: type=registry,ref=${{ steps.local_meta.outputs.local_registry }}/${{ inputs.image_name }}:buildcache
+          cache-to: type=registry,ref=${{ steps.local_meta.outputs.local_registry }}/${{ inputs.image_name }}:buildcache,mode=max
 
       - name: Export short SHA
         id: sha
@@ -402,10 +405,10 @@ jobs:
           echo "local_tag=${{ needs.build.outputs.local_tag }}" >> $GITHUB_OUTPUT
           echo "short_sha=${{ needs.build.outputs.short_sha }}" >> $GITHUB_OUTPUT
 
-      - name: Checkout keepsake-infra
+      - name: Checkout dpk-infra
         uses: actions/checkout@v4
         with:
-          repository: ${{ github.repository_owner }}/keepsake-infra
+          repository: ${{ github.repository_owner }}/dpk-infra
           token: ${{ secrets.PAT_INFRA_PR }}
           path: infra
 

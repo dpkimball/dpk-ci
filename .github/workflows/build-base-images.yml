@@ -39,7 +39,7 @@ jobs:
   build-fastapi-base:
     # Run on PRs, manual dispatch, or schedule
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    runs-on: ubuntu-latest # GitHub-hosted - base image doesn't need private PyPI
+    runs-on: self-hosted
     permissions:
       contents: read
       packages: write
@@ -107,7 +107,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: type=gha,mode=max,ignore-error=true
           provenance: false
           sbom: false
           # No PyPI build args needed as keepsake-services is excluded
@@ -115,7 +115,7 @@ jobs:
   build-dagster-base:
     # Run on PRs, manual dispatch, or schedule
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    runs-on: ubuntu-latest # GitHub-hosted - base image doesn't need private PyPI
+    runs-on: self-hosted
     permissions:
       contents: read
       packages: write
@@ -188,14 +188,14 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: type=gha,mode=max,ignore-error=true
           provenance: false
           sbom: false
 
   build-frontend-base:
     # Run on PRs, manual dispatch, or schedule
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    runs-on: ubuntu-latest # GitHub-hosted - frontend only needs public npm registry
+    runs-on: self-hosted
     permissions:
       contents: read
       packages: write
@@ -245,6 +245,6 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: type=gha,mode=max,ignore-error=true
           provenance: false
           sbom: false

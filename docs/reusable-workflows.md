@@ -181,7 +181,7 @@ jobs:
 - `docker_registry` (optional): Docker registry (default: `ghcr.io`)
 - `runner` (optional): Runner type (default: `self-hosted`)
 - `setup_test_dependencies_action` (optional): Path to custom setup action for test dependencies (e.g., `./.github/actions/setup-test-dependencies`)
-- `helm_chart_path` (optional): Path to Helm values file in keepsake-infra. If set, creates an infra PR on master push.
+- `helm_chart_path` (optional): Path to Helm values file in dpk-infra. If set, creates an infra PR on master push.
 - `deploy_qa_v2` (optional, default `false`): Enable v2 promote + extracted Helm (spec 0040). Set `true` to opt in.
 - `service_profile` (optional): `decipher` | `brain` | `app-single`. Auto-detected when empty.
 - `promote_to_ghcr` (optional, default `true`): Push sha + mutable tags to GHCR on master push (v2 only).
@@ -387,7 +387,7 @@ Pulls a local-registry image by SHA tag, pushes the required `sha-{short_sha}` t
 
 #### `update-helm-values-qa.yml`
 
-Updates Helm values in keepsake-infra and opens a PR via `peter-evans/create-pull-request@v6`. Supports `helm_scope: single-image` (decipher, brain) and `helm_scope: app-stack` (foreman, keepsake, dpk-dashboard via `deploy-qa-app-dual`).
+Updates Helm values in dpk-infra and opens a PR via `peter-evans/create-pull-request@v6`. Supports `helm_scope: single-image` (decipher, brain) and `helm_scope: app-stack` (foreman, keepsake, dpk-dashboard via `deploy-qa-app-dual`).
 
 **Inputs:** `helm_chart_path` (required), `image_repository` (required), `image_tag` (required), `service_name` (required), `runner`
 

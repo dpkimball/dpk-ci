@@ -94,11 +94,11 @@ on:
         type: string
         default: ''
       backend_chart_path:
-        description: 'Helm values path in keepsake-infra for backend chart'
+        description: 'Helm values path in dpk-infra for backend chart'
         required: true
         type: string
       frontend_chart_path:
-        description: 'Helm values path in keepsake-infra for frontend chart'
+        description: 'Helm values path in dpk-infra for frontend chart'
         required: true
         type: string
       prestart_chart_path:
@@ -191,6 +191,6 @@ jobs:
       registry: ${{ inputs.registry }}
       registry_owner: ${{ inputs.registry_owner }}
       branch_slug: ${{ inputs.branch_slug != '' && inputs.branch_slug || needs.build.outputs.short }}
-      runner: ubuntu-latest
+      runner: self-hosted
     secrets:
       PAT_INFRA_PR: ${{ secrets.PAT_INFRA_PR }}

@@ -1,5 +1,7 @@
 # Keepsake Base Images & Reusable Workflows
 
+[![Build and Push Base Images](https://github.com/dpkimball/keepsake-images/actions/workflows/build-base-images.yml/badge.svg)](https://github.com/dpkimball/keepsake-images/actions/workflows/build-base-images.yml)
+
 This repository is the **central source of truth** for:
 1. **Base Docker images** used across all Keepsake services
 2. **Reusable GitHub Actions workflows** for consistent CI/CD across all repos
@@ -209,8 +211,8 @@ Reusable workflows that need private PyPI access require:
 - `PRIVATE_PYPI_USERNAME`: Username for private PyPI
 - `PRIVATE_PYPI_PASSWORD`: Password for private PyPI
 - `PAT_WORKFLOWGITACTION`: PAT for GHCR login, cross-repo checkout, and other automation (not infra PR author)
-- `PAT_INFRA_PR`: PAT for automated **keepsake-infra** Helm PRs only. Must belong to the agent/automation GitHub account, not a personal account token (PR author follows the token owner).
+- `PAT_INFRA_PR`: PAT for automated **dpk-infra** Helm PRs only. Must belong to the agent/automation GitHub account, not a personal account token (PR author follows the token owner).
 - `GITHUB_TOKEN`: Automatically provided (for pushing to GHCR)
 
-Set `PAT_INFRA_PR` at the **organization** level (or on each consumer repo that uses `deploy-qa` / `secrets: inherit`) with `repo` + `pull_requests: write` on `keepsake-infra`.
+Set `PAT_INFRA_PR` at the **organization** level (or on each consumer repo that uses `deploy-qa` / `secrets: inherit`) with `repo` + `pull_requests: write` on `dpk-infra`.
 

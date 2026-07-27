@@ -346,7 +346,7 @@ jobs:
           tags: ${{ steps.full-tags.outputs.backend }}
           labels: ${{ steps.meta-backend.outputs.labels }}
           cache-from: type=gha,scope=${{ inputs.backend_image_name }}
-          cache-to: type=gha,mode=max,scope=${{ inputs.backend_image_name }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.backend_image_name }},ignore-error=true
           provenance: false
           sbom: false
           build-args: |
@@ -367,7 +367,7 @@ jobs:
           tags: ${{ steps.full-tags.outputs.frontend }}
           labels: ${{ steps.meta-frontend.outputs.labels }}
           cache-from: type=gha,scope=${{ inputs.frontend_image_name }}
-          cache-to: type=gha,mode=max,scope=${{ inputs.frontend_image_name }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.frontend_image_name }},ignore-error=true
           provenance: false
           sbom: false
           build-args: |
@@ -397,7 +397,7 @@ jobs:
           push: true
           tags: ${{ steps.frontend-test-base-tag.outputs.tag }}
           cache-from: type=gha,scope=${{ inputs.frontend_image_name }}-test-base
-          cache-to: type=gha,mode=max,scope=${{ inputs.frontend_image_name }}-test-base
+          cache-to: type=gha,mode=max,scope=${{ inputs.frontend_image_name }}-test-base,ignore-error=true
           provenance: false
           sbom: false
           build-args: |
@@ -458,7 +458,7 @@ jobs:
           tags: ${{ steps.full-frontend-test-tags.outputs.tags }}
           labels: ${{ steps.meta-frontend-test.outputs.labels }}
           cache-from: type=gha,scope=${{ inputs.frontend_image_name }}-test
-          cache-to: type=gha,mode=max,scope=${{ inputs.frontend_image_name }}-test
+          cache-to: type=gha,mode=max,scope=${{ inputs.frontend_image_name }}-test,ignore-error=true
           provenance: false
           sbom: false
           build-args: |
@@ -490,7 +490,7 @@ jobs:
 
   build-summary:
     needs: build-qa-images
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - name: Build Summary
         run: |

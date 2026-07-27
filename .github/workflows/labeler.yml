@@ -21,7 +21,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - uses: actions/labeler@v6
         if: ${{ github.event.action != 'labeled' && github.event.action != 'unlabeled' }}
@@ -32,7 +32,7 @@ jobs:
       - labeler
     permissions:
       pull-requests: read
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - uses: docker://agilepathway/pull-request-label-checker:latest
         with:
