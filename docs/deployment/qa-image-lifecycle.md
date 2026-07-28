@@ -20,13 +20,15 @@ push to master
 | Profile | QA Helm registry | Promote blocks Helm? | Notes |
 |---------|-----------------|----------------------|-------|
 | `decipher` | `localhost:30500/{image}` (kubelet NodePort) | No | Helm + promote run in parallel after build |
-| `brain` | `ghcr.io/{owner}/{image}` | Yes | Helm waits for promote to succeed |
-| `app-single` | `ghcr.io/{owner}/{image}` | Yes | Brain pattern; P5 adds `app-dual` |
+| `brain` | `ghcr.io/{owner}/{image}` | Yes | Backward-compatible alias for `app-single` |
+| `app-single` | `ghcr.io/{owner}/{image}` | Yes | Helm waits for promote to succeed; P5 adds `app-dual` |
 
 Profile is auto-detected when `service_profile` input is empty:
+- `image_name == "dpk-agent"` → `app-single` (takes precedence over path heuristics)
 - `helm_chart_path` contains `"decipher"` → `decipher`
-- `image_name == "keepsake-brain"` → `brain`
 - otherwise → `app-single`
+
+Explicit `service_profile: brain` remains accepted and behaves exactly like `app-single`.
 
 ## Workflow library (as-built)
 
@@ -40,11 +42,11 @@ Profile is auto-detected when `service_profile` input is empty:
 
 **Consumer repos** call `deploy-qa.yml@master` with `secrets: inherit` and **job-level** `permissions` on the `uses` job (`contents: read`, `packages: write`, `pull-requests: write`). The reusable workflow declares optional `HUGGINGFACE_HUB_TOKEN` when tests need it. Nested `uses` jobs inside `deploy-qa.yml` must use FQCN paths (`dpkimball/keepsake-images/.../...@master`), not `./` relative paths.
 
-## Current per-service state (2026-05-31)
+## Current per-service state (2026-07-28)
 
 | Service | CI consumer | Profile | QA deploy status |
 |---------|-------------|---------|------------------|
-| **keepsake-brain** | `keepsake-brain/ci.yml` → `deploy-qa` | `brain` | **Live** — `ghcr.io/dpkimball/keepsake-brain:sha-bf6c130` (infra merged) |
+| **dpk-agent** | `dpk-agent/ci.yml` → `deploy-qa` | `app-single` (auto) | **Live** — `ghcr.io/dpkimball/dpk-agent:sha-bf6c130` (infra merged) |
 | **text-decipher** | `test-and-build.yml` → `deploy-qa` | `decipher` | **Live** — `localhost:30500/text-decipher:sha-0645f88` (infra merged) |
 | **image-decipher** | `test-and-build.yml` → `deploy-qa` | `decipher` | **Live** — `localhost:30500/image-decipher:sha-2a7b53d` |
 | **video-decipher** | `test-and-build.yml` → `deploy-qa` | `decipher` | **Live** — `localhost:30500/video-decipher:sha-873e539` |

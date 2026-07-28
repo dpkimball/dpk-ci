@@ -86,7 +86,7 @@ This repo will manage base images and shared workflows for:
 #### **FastAPI Services**
 - `keepsake` (main backend)
 - `dpk-dashboard` (dashboard backend)
-- `keepsake-brain` (LangGraph + FastAPI)
+- `dpk-agent` (LangGraph + FastAPI)
 
 #### **Dagster Services**
 - **Story-Runner Dagster Jobs** (all pipelines):
@@ -245,7 +245,7 @@ This repo provides:
 ### Repos currently expected to use these bases
 - `keepsake` (main FastAPI backend)
 - `dpk-dashboard` (dashboard FastAPI backend)
-- `keepsake-brain` (LangGraph + FastAPI)
+- `dpk-agent` (LangGraph + FastAPI)
 - `story-runner` (all Dagster jobs: text-decipher, image-decipher, audio-decipher, video-decipher, story-maker)
 - Future Dagster repos (image‑ai, audio‑ai, video‑ai, text‑ai)
 - Any other Python microservices in the Keepsake ecosystem
