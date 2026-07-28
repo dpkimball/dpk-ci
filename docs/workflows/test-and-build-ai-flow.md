@@ -208,13 +208,13 @@ jobs:
   ci:
     uses: dpkimball/keepsake-images/.github/workflows/test-and-build-ai.yml@master
     with:
-      project_name: keepsake-brain
-      image_name: keepsake-brain
+      project_name: dpk-agent
+      image_name: dpk-agent
       working_dir: .
       test_dir: tests/
       helm_chart_path: charts/langgraph/values-qa.yaml
       deploy_qa_v2: true
-      service_profile: brain   # decipher | brain | app-single (auto-detected if omitted)
+      # service_profile omitted: image_name dpk-agent auto-detects as app-single
     secrets: inherit
 ```
 

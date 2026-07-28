@@ -50,7 +50,7 @@ Contains:
 **Used by**:
 - `keepsake` (main backend)
 - `dpk-dashboard` (dashboard backend)
-- `keepsake-brain` (LangGraph + FastAPI)
+- `dpk-agent` (LangGraph + FastAPI)
 
 **Registry**: `ghcr.io/dpkimball/keepsake-fastapi:latest`
 

@@ -147,7 +147,7 @@ jobs:
 
 ### 3. `test-and-build-ai.yml` *(alias — existing callers; `deploy_qa_v2: false` default)*
 
-> Thin alias for `deploy-qa.yml`. Existing callers continue working unchanged. The `deploy_qa_v2` default flips to `true` in the P3 release window (paired with keepsake-brain migration).
+> Thin alias for `deploy-qa.yml`. Existing callers continue working unchanged. The `deploy_qa_v2` default flips to `true` in the P3 release window (paired with dpk-agent migration).
 
 **Comprehensive workflow** for AI modules that combines testing and Docker image building. Used by `image-ai`, `audio-ai`, `video-ai`, `text-ai`, and other AI modules.
 
@@ -183,7 +183,7 @@ jobs:
 - `setup_test_dependencies_action` (optional): Path to custom setup action for test dependencies (e.g., `./.github/actions/setup-test-dependencies`)
 - `helm_chart_path` (optional): Path to Helm values file in dpk-infra. If set, creates an infra PR on master push.
 - `deploy_qa_v2` (optional, default `false`): Enable v2 promote + extracted Helm (spec 0040). Set `true` to opt in.
-- `service_profile` (optional): `decipher` | `brain` | `app-single`. Auto-detected when empty.
+- `service_profile` (optional): `decipher` | `app-single`; `brain` remains a backward-compatible alias for `app-single`. When empty, `image_name: dpk-agent` auto-detects as `app-single`.
 - `promote_to_ghcr` (optional, default `true`): Push sha + mutable tags to GHCR on master push (v2 only).
 - `ghcr_image_name` (optional): Override GHCR package name when it differs from `image_name` (v2 only).
 

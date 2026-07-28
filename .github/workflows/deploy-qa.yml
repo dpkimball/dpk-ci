@@ -13,12 +13,12 @@ name: Deploy QA (Reusable)
 #         working_dir: .
 #         test_dir: tests/
 #         helm_chart_path: charts/my-service/values-qa.yaml
-#         service_profile: brain  # or decipher / app-single; auto-detected if omitted
+#         service_profile: app-single  # or decipher / brain alias; dpk-agent auto-detects if omitted
 #       secrets: inherit
 #
 # Legacy callers on test-and-build-ai.yml continue working unchanged (deploy_qa_v2: false default there).
 # Nested tier-1 workflows use FQCN (@master), not ./ paths — relative paths resolve in the
-# caller repo and cause startup_failure when deploy-qa is invoked from brain/decipher/etc.
+# caller repo and cause startup_failure when deploy-qa is invoked from dpk-agent/decipher/etc.
 # See: docs/deployment/qa-image-lifecycle.md
 
 on:
@@ -84,7 +84,7 @@ on:
         type: boolean
         default: true
       service_profile:
-        description: 'Service profile: decipher | brain | app-single. Auto-detected from helm_chart_path / image_name when empty.'
+        description: 'Service profile: decipher | app-single (brain is a backward-compatible app-single alias). dpk-agent auto-detects as app-single when empty.'
         required: false
         type: string
         default: ''
@@ -496,8 +496,8 @@ jobs:
       PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
 
   update-helm-v2:
-    # Brain / app-single: Helm uses GHCR image; waits for promote to succeed.
-    name: Update Helm v2 — GHCR image (brain/app-single)
+    # App-single (including dpk-agent and the brain alias): Helm uses GHCR; waits for promote.
+    name: Update Helm v2 — GHCR image (app-single)
     needs: [build, promote-ghcr]
     if: >-
       inputs.deploy_qa_v2 == true &&
@@ -505,7 +505,8 @@ jobs:
       github.event_name == 'push' &&
       github.ref == 'refs/heads/master' &&
       inputs.service_profile != 'decipher' &&
-      !(inputs.service_profile == '' && (contains(inputs.helm_chart_path, 'decipher') || contains(inputs.helm_chart_path, 'dagster-resume')))
+      (inputs.image_name == 'dpk-agent' ||
+       !(inputs.service_profile == '' && (contains(inputs.helm_chart_path, 'decipher') || contains(inputs.helm_chart_path, 'dagster-resume'))))
     permissions:
       contents: read
       pull-requests: write
@@ -528,7 +529,9 @@ jobs:
       inputs.helm_chart_path != '' &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/master' &&
-      (inputs.service_profile == 'decipher' || (inputs.service_profile == '' && (contains(inputs.helm_chart_path, 'decipher') || contains(inputs.helm_chart_path, 'dagster-resume'))))
+      (inputs.service_profile == 'decipher' ||
+       (inputs.service_profile == '' && inputs.image_name != 'dpk-agent' &&
+        (contains(inputs.helm_chart_path, 'decipher') || contains(inputs.helm_chart_path, 'dagster-resume'))))
     permissions:
       contents: read
       pull-requests: write
