@@ -6,7 +6,7 @@ name: Deploy QA (Reusable)
 # Consumer usage (tier 3):
 #   jobs:
 #     ci:
-#       uses: dpkimball/keepsake-images/.github/workflows/deploy-qa.yml@master
+#       uses: dpkimball/dpk-ci/.github/workflows/deploy-qa.yml@master
 #       with:
 #         project_name: my-service
 #         image_name: my-image
@@ -141,7 +141,7 @@ jobs:
           enable-cache: ${{ hashFiles('**/uv.lock') != '' }}
 
       - name: Configure PyPI for uv
-        uses: dpkimball/keepsake-images/.github/actions/configure-pypi-for-uv@master
+        uses: dpkimball/dpk-ci/.github/actions/configure-pypi-for-uv@master
         with:
           pypi_url: ${{ secrets.PRIVATE_PYPI_URL }}
           pypi_username: ${{ secrets.PRIVATE_PYPI_USERNAME }}
@@ -310,7 +310,7 @@ jobs:
             type=raw,value=latest,enable=${{ steps.check.outputs.is_pr != 'true' && github.ref == 'refs/heads/master' }}
 
       - name: Configure PyPI for uv
-        uses: dpkimball/keepsake-images/.github/actions/configure-pypi-for-uv@master
+        uses: dpkimball/dpk-ci/.github/actions/configure-pypi-for-uv@master
         with:
           pypi_url: ${{ secrets.PRIVATE_PYPI_URL }}
           pypi_username: ${{ secrets.PRIVATE_PYPI_USERNAME }}
@@ -487,7 +487,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: dpkimball/keepsake-images/.github/workflows/promote-local-to-ghcr.yml@master
+    uses: dpkimball/dpk-ci/.github/workflows/promote-local-to-ghcr.yml@master
     with:
       image_name: ${{ inputs.image_name }}
       short_sha: ${{ needs.build.outputs.short_sha }}
@@ -510,7 +510,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: dpkimball/keepsake-images/.github/workflows/update-helm-values-qa.yml@master
+    uses: dpkimball/dpk-ci/.github/workflows/update-helm-values-qa.yml@master
     with:
       helm_chart_path: ${{ inputs.helm_chart_path }}
       image_repository: ${{ format('ghcr.io/{0}/{1}', github.repository_owner, inputs.ghcr_image_name || inputs.image_name) }}
@@ -535,7 +535,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: dpkimball/keepsake-images/.github/workflows/update-helm-values-qa.yml@master
+    uses: dpkimball/dpk-ci/.github/workflows/update-helm-values-qa.yml@master
     with:
       helm_chart_path: ${{ inputs.helm_chart_path }}
       image_repository: ${{ format('localhost:30500/{0}', inputs.image_name) }}
