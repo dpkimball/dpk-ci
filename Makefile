@@ -18,7 +18,7 @@ FASTAPI_PYTHON_VERSIONS ?= 3.12
 TAG_SCRIPT := ./scripts/base-image-tags.sh
 
 help:
-	@echo "Keepsake Base Images Makefile"
+	@echo "DPK CI Makefile"
 	@echo ""
 	@echo "Available targets:"
 	@echo "  build-base-fastapi         - Build FastAPI base (PYTHON_VERSION=$(PYTHON_VERSION))"

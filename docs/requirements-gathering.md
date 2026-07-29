@@ -1,7 +1,7 @@
 # Base Images Requirements and Architecture
 
 ## Purpose
-This document defines the base‑image strategy and shared GitHub workflow model for the **entire Keepsake ecosystem**. This repository (`keepsake-images`) serves two critical functions:
+This document defines the base‑image strategy and shared GitHub workflow model for the **entire Keepsake ecosystem**. This repository (`dpk-ci`) serves two critical functions:
 
 1. **Central source of truth for ALL base images** across all Keepsake services
 2. **Central repository for reusable GitHub Actions workflows** that all repos can use via `workflow_call`
@@ -183,7 +183,7 @@ Application repos will:
    - Base image tag changes  
 
 ### Reusable Workflows Available
-All repos can call comprehensive workflows from `keepsake-images/.github/workflows/`:
+All repos can call comprehensive workflows from `dpk-ci/.github/workflows/`:
 
 #### **Python Package Workflow** (for libraries like `dpk-client`, `keepsake-services`)
 - `test-build-publish-python-package.yml` - Comprehensive workflow that combines:

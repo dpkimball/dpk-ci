@@ -107,8 +107,8 @@ jobs:
 
           gh workflow run audit-on-request.yml \
             -R dpkimball/security-audit \
-            -f "repository-name=keepsake-images" \
-            -f "github-repository=dpkimball/keepsake-images" \
+            -f "repository-name=dpk-ci" \
+            -f "github-repository=dpkimball/dpk-ci" \
             -f "target-ref=${{ steps.target.outputs.ref }}" \
             -f "repository-classification=high" \
             -f "audit-mode=${AUDIT_MODE}" \
