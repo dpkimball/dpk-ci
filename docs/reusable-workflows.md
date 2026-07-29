@@ -23,6 +23,7 @@ consumer update-qa-on-merge*.yml
 ```
 
 See `docs/deployment/qa-image-lifecycle.md` for the end-to-end QA image lifecycle.
+See `docs/deployment/deploy-families.md` for Python Library vs Service choice and adoption checklists.
 
 ---
 

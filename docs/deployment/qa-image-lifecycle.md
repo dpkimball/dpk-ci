@@ -1,6 +1,6 @@
 # QA Image Lifecycle
 
-Documents how Docker images flow from source change to QA environment across all service types. See `docs/reusable-workflows.md` for the workflow library catalog.
+Documents how Docker images flow from source change to QA environment across all service types. See `docs/reusable-workflows.md` for the workflow library catalog. For **which Python profile to pick** (Library vs Service) and the adoption checklist, see [deploy-families.md](deploy-families.md).
 
 ## Pattern (spec 0040)
 
