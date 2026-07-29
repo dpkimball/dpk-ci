@@ -78,7 +78,7 @@ jobs:
       contents: read
       packages: write
       pull-requests: write
-    uses: dpkimball/keepsake-images/.github/workflows/deploy-qa.yml@master
+    uses: dpkimball/dpk-ci/.github/workflows/deploy-qa.yml@master
     with:
       project_name: ${{ inputs.project_name }}
       image_name: ${{ inputs.image_name }}

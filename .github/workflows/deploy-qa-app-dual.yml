@@ -7,7 +7,7 @@ name: Deploy QA App Dual (Reusable)
 # Example (foreman update-qa-on-merge-foreman.yml):
 #   jobs:
 #     deploy-qa:
-#       uses: dpkimball/keepsake-images/.github/workflows/deploy-qa-app-dual.yml@master
+#       uses: dpkimball/dpk-ci/.github/workflows/deploy-qa-app-dual.yml@master
 #       with:
 #         stack_name: foreman
 #         backend_image_name: foreman-backend
@@ -147,7 +147,7 @@ permissions:
 jobs:
   build:
     if: inputs.skip_build != true
-    uses: dpkimball/keepsake-images/.github/workflows/build-qa-images-blue-green.yml@master
+    uses: dpkimball/dpk-ci/.github/workflows/build-qa-images-blue-green.yml@master
     with:
       backend_image_name: ${{ inputs.backend_image_name }}
       frontend_image_name: ${{ inputs.frontend_image_name }}
@@ -178,7 +178,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: dpkimball/keepsake-images/.github/workflows/update-helm-values-qa.yml@master
+    uses: dpkimball/dpk-ci/.github/workflows/update-helm-values-qa.yml@master
     with:
       helm_scope: app-stack
       stack_name: ${{ inputs.stack_name }}

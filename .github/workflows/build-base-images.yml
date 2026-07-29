@@ -45,7 +45,7 @@ jobs:
       packages: write
       id-token: write
     steps:
-      - name: Checkout keepsake-images repo
+      - name: Checkout dpk-ci repo
         uses: actions/checkout@v5
         with:
           token: ${{ secrets.PAT_WORKFLOWGITACTION }}
@@ -121,7 +121,7 @@ jobs:
       packages: write
       id-token: write
     steps:
-      - name: Checkout keepsake-images repo
+      - name: Checkout dpk-ci repo
         uses: actions/checkout@v5
         with:
           token: ${{ secrets.PAT_WORKFLOWGITACTION }}
@@ -200,7 +200,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - name: Checkout keepsake-images repo
+      - name: Checkout dpk-ci repo
         uses: actions/checkout@v5
         with:
           token: ${{ secrets.PAT_WORKFLOWGITACTION }}
