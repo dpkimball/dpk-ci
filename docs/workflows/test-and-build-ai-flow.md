@@ -206,7 +206,7 @@ Set `deploy_qa_v2: true` in your `workflow_call` to enable automatic promote + e
 ```yaml
 jobs:
   ci:
-    uses: dpkimball/keepsake-images/.github/workflows/test-and-build-ai.yml@master
+    uses: dpkimball/dpk-ci/.github/workflows/test-and-build-ai.yml@master
     with:
       project_name: dpk-agent
       image_name: dpk-agent

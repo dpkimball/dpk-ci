@@ -40,7 +40,7 @@ Explicit `service_profile: brain` remains accepted and behaves exactly like `app
 | 2 | `deploy-qa-app-dual.yml` | App-stack orchestrator (blue/green build + Helm PR) — P5 |
 | 2 | `test-and-build-ai.yml` | Thin alias → `deploy-qa.yml` (`deploy_qa_v2: true` default) |
 
-**Consumer repos** call `deploy-qa.yml@master` with `secrets: inherit` and **job-level** `permissions` on the `uses` job (`contents: read`, `packages: write`, `pull-requests: write`). The reusable workflow declares optional `HUGGINGFACE_HUB_TOKEN` when tests need it. Nested `uses` jobs inside `deploy-qa.yml` must use FQCN paths (`dpkimball/keepsake-images/.../...@master`), not `./` relative paths.
+**Consumer repos** call `deploy-qa.yml@master` with `secrets: inherit` and **job-level** `permissions` on the `uses` job (`contents: read`, `packages: write`, `pull-requests: write`). The reusable workflow declares optional `HUGGINGFACE_HUB_TOKEN` when tests need it. Nested `uses` jobs inside `deploy-qa.yml` must use FQCN paths (`dpkimball/dpk-ci/.../...@master`), not `./` relative paths.
 
 ## Current per-service state (2026-07-28)
 

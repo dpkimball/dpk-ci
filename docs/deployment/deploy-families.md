@@ -58,7 +58,7 @@ Local `make b` remains the engineer loop for many repos. Passing `make b` does *
 ```yaml
 jobs:
   ci:
-    uses: dpkimball/keepsake-images/.github/workflows/test-build-publish-python-package.yml@master
+    uses: dpkimball/dpk-ci/.github/workflows/test-build-publish-python-package.yml@master
     with:
       package_name: my-package
       coverage_package_name: my_package
@@ -123,7 +123,7 @@ jobs:
       contents: read
       packages: write
       pull-requests: write
-    uses: dpkimball/keepsake-images/.github/workflows/deploy-qa.yml@master
+    uses: dpkimball/dpk-ci/.github/workflows/deploy-qa.yml@master
     with:
       project_name: my-service
       image_name: my-service
@@ -171,7 +171,7 @@ Product PR suites (e2e, playwright, lint matrices) stay repo-local. Only **deplo
 
 Tracking issues (work one at a time):
 
-- Doctrine: this doc (`keepsake-images#187`)
+- Doctrine: this doc (`dpk-ci#187`)
 - PR Checks family labels: `dpk-workspace#64`
 - Media pilot: `keepsake-media#12`
 - Infra values-qa/Argo: `dpk-infra#563`

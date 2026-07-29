@@ -29,7 +29,7 @@ See `docs/deployment/deploy-families.md` for Python Library vs Service choice an
 
 ## Overview
 
-The `keepsake-images` repository provides comprehensive reusable GitHub Actions workflows that all Keepsake repos can use via `workflow_call`. These workflows combine multiple steps (test, build, publish) into single reusable workflows, eliminating duplication and ensuring consistent CI/CD patterns across the ecosystem.
+The `dpk-ci` repository provides comprehensive reusable GitHub Actions workflows that all Keepsake repos can use via `workflow_call`. These workflows combine multiple steps (test, build, publish) into single reusable workflows, eliminating duplication and ensuring consistent CI/CD patterns across the ecosystem.
 
 ## Available Workflows
 
@@ -49,7 +49,7 @@ on:
 
 jobs:
   ci:
-    uses: dpkimball/keepsake-images/.github/workflows/test-build-publish-python-package.yml@master
+    uses: dpkimball/dpk-ci/.github/workflows/test-build-publish-python-package.yml@master
     with:
       package_name: dpk-client
       coverage_package_name: dpk_client
@@ -122,7 +122,7 @@ Tier-2 orchestrator for backend + frontend QA apps. Composes `build-qa-images-bl
 ```yaml
 jobs:
   deploy-qa:
-    uses: dpkimball/keepsake-images/.github/workflows/deploy-qa-app-dual.yml@master
+    uses: dpkimball/dpk-ci/.github/workflows/deploy-qa-app-dual.yml@master
     with:
       stack_name: keepsake
       backend_image_name: keepsake-backend
@@ -164,7 +164,7 @@ on:
 
 jobs:
   ci:
-    uses: dpkimball/keepsake-images/.github/workflows/test-and-build-ai.yml@master
+    uses: dpkimball/dpk-ci/.github/workflows/test-and-build-ai.yml@master
     with:
       project_name: image-ai
       image_name: keepsake-image-ai
@@ -234,7 +234,7 @@ on:
 
 jobs:
   ci:
-    uses: dpkimball/keepsake-images/.github/workflows/test-build-publish-python-package.yml@master
+    uses: dpkimball/dpk-ci/.github/workflows/test-build-publish-python-package.yml@master
     with:
       package_name: dpk-client
       coverage_package_name: dpk_client
@@ -261,7 +261,7 @@ on:
 
 jobs:
   ci:
-    uses: dpkimball/keepsake-images/.github/workflows/test-and-build-ai.yml@master
+    uses: dpkimball/dpk-ci/.github/workflows/test-and-build-ai.yml@master
     with:
       project_name: image-ai
       image_name: keepsake-image-ai
@@ -295,7 +295,7 @@ on:
 
 jobs:
   build-qa-images:
-    uses: dpkimball/keepsake-images/.github/workflows/build-qa-images-blue-green.yml@master
+    uses: dpkimball/dpk-ci/.github/workflows/build-qa-images-blue-green.yml@master
     with:
       backend_image_name: keepsake-backend
       frontend_image_name: keepsake-frontend
@@ -350,7 +350,7 @@ jobs:
 ```yaml
 jobs:
   build-qa-images:
-    uses: dpkimball/keepsake-images/.github/workflows/build-qa-images-blue-green.yml@master
+    uses: dpkimball/dpk-ci/.github/workflows/build-qa-images-blue-green.yml@master
     with:
       backend_image_name: dpk-dashboard-backend
       frontend_image_name: dpk-dashboard-frontend
