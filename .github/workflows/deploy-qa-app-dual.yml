@@ -147,8 +147,7 @@ permissions:
 jobs:
   build:
     if: inputs.skip_build != true
-    # Relative uses so caller SHA pins (e.g. Foreman @9ea7910) include nested fixes.
-    uses: ./.github/workflows/build-qa-images-blue-green.yml
+    uses: dpkimball/dpk-ci/.github/workflows/build-qa-images-blue-green.yml@master
     with:
       backend_image_name: ${{ inputs.backend_image_name }}
       frontend_image_name: ${{ inputs.frontend_image_name }}
@@ -179,7 +178,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: ./.github/workflows/update-helm-values-qa.yml
+    uses: dpkimball/dpk-ci/.github/workflows/update-helm-values-qa.yml@master
     with:
       helm_scope: app-stack
       stack_name: ${{ inputs.stack_name }}
