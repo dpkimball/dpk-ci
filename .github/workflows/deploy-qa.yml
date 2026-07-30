@@ -495,12 +495,15 @@ jobs:
     secrets:
       PAT_WORKFLOWGITACTION: ${{ secrets.PAT_WORKFLOWGITACTION }}
 
+  # NOTE: Do not gate these `uses:` jobs with `secrets.PAT_INFRA_PR != ''`.
+  # GitHub forbids the secrets context in `if` on reusable-workflow call jobs and
+  # fails the caller with a zero-job "workflow file issue". Skip when PAT is empty
+  # inside update-helm-values-qa.yml (regular job with steps).
   update-helm-v2:
     # App-single (including dpk-agent and the brain alias): Helm uses GHCR; waits for promote.
     name: Update Helm v2 — GHCR image (app-single)
     needs: [build, promote-ghcr]
     if: >-
-      secrets.PAT_INFRA_PR != '' &&
       inputs.deploy_qa_v2 == true &&
       inputs.helm_chart_path != '' &&
       github.event_name == 'push' &&
@@ -526,7 +529,6 @@ jobs:
     name: Update Helm v2 — local registry (decipher)
     needs: build
     if: >-
-      secrets.PAT_INFRA_PR != '' &&
       inputs.deploy_qa_v2 == true &&
       inputs.helm_chart_path != '' &&
       github.event_name == 'push' &&

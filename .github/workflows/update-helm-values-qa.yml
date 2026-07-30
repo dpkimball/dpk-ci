@@ -88,6 +88,9 @@ permissions:
 jobs:
   update-helm:
     name: Helm PR — ${{ inputs.helm_scope == 'app-stack' && inputs.stack_name || inputs.service_name }} → ${{ inputs.image_tag }}
+    # Gate here (steps job), not on caller `uses:` jobs — secrets in `if` on reusable
+    # workflow call jobs cause zero-job workflow-file startup failures.
+    if: ${{ secrets.PAT_INFRA_PR != '' }}
     runs-on: ${{ inputs.runner }}
     permissions:
       pull-requests: write
