@@ -258,19 +258,24 @@ jobs:
         uses: docker/login-action@v3
         with:
           registry: ${{ inputs.docker_registry }}
-          username: ${{ github.actor }}
+          # PAT_WORKFLOWGITACTION is the package owner PAT — must match owner, not PR actor
+          # (cursor PRs used github.actor and got anonymous 401 pulling private keepsake-fastapi).
+          username: ${{ github.repository_owner }}
           password: ${{ secrets.PAT_WORKFLOWGITACTION }}
 
       - name: Get latest base image SHA
         id: base_image
+        env:
+          GHCR_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION }}
         run: |
           BASE_IMAGE_NAME="keepsake-fastapi"
           BASE_IMAGE_REPO="${{ inputs.docker_registry }}/${{ github.repository_owner }}/${BASE_IMAGE_NAME}"
           LATEST_SHA_TAG=$(curl -s \
-            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GHCR_TOKEN}" \
+            -H "Accept: application/vnd.oci.image.index.v1+json" \
             "https://ghcr.io/v2/${{ github.repository_owner }}/${BASE_IMAGE_NAME}/tags/list" \
             2>/dev/null | \
-            jq -r '.tags[] | select(startswith("sha-")) | .' | \
+            jq -r '.tags[]? | select(startswith("sha-")) | .' | \
             sort -r | head -1 || echo "")
           if [ -n "$LATEST_SHA_TAG" ]; then
             BASE_IMAGE_TAG="${BASE_IMAGE_REPO}:${LATEST_SHA_TAG}"
