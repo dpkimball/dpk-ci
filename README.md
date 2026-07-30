@@ -1,6 +1,10 @@
-# Keepsake Base Images & Reusable Workflows
+# DPK CI (base images & reusable workflows)
 
-[![Build and Push Base Images](https://github.com/dpkimball/keepsake-images/actions/workflows/build-base-images.yml/badge.svg)](https://github.com/dpkimball/keepsake-images/actions/workflows/build-base-images.yml)
+GitHub repository: [`dpkimball/dpk-ci`](https://github.com/dpkimball/dpk-ci) (renamed from `keepsake-images`; old URLs redirect).
+
+Sibling: local engineer loop lives in [`dpk-build`](https://github.com/dpkimball/dpk-build) (`make b`). This repo owns **remote** CI (reusable workflows, base images, deploy families). GHCR image names such as `keepsake-fastapi` stay stable for now.
+
+[![Build and Push Base Images](https://github.com/dpkimball/dpk-ci/actions/workflows/build-base-images.yml/badge.svg)](https://github.com/dpkimball/dpk-ci/actions/workflows/build-base-images.yml)
 
 This repository is the **central source of truth** for:
 1. **Base Docker images** used across all Keepsake services
@@ -131,7 +135,7 @@ All Keepsake repos can use comprehensive reusable workflows via `workflow_call`:
 ```yaml
 jobs:
   ci:
-    uses: dpkimball/keepsake-images/.github/workflows/test-build-publish-python-package.yml@master
+    uses: dpkimball/dpk-ci/.github/workflows/test-build-publish-python-package.yml@master
     with:
       package_name: my-package
       coverage_package_name: my_package
@@ -144,7 +148,7 @@ jobs:
 ```yaml
 jobs:
   ci:
-    uses: dpkimball/keepsake-images/.github/workflows/test-and-build-ai.yml@master
+    uses: dpkimball/dpk-ci/.github/workflows/test-and-build-ai.yml@master
     with:
       project_name: image-ai
       image_name: keepsake-image-ai
