@@ -210,8 +210,13 @@ jobs:
         if: inputs.vendor_script != ''
         run: bash ${{ inputs.vendor_script }}
 
+      # docker driver cannot export cache; ignore-error on cache-to does not prevent
+      # the hard failure seen on self-hosted (#190). Force docker-container.
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker-container
+          cleanup: true
 
       - name: Login to GHCR
         uses: docker/login-action@v3
@@ -293,23 +298,52 @@ jobs:
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Docker metadata for backend
-        id: meta-backend
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}/${{ inputs.backend_image_name }}
-          tags: |
-            type=raw,value=${{ steps.qa-tags.outputs.tags }}
-          sep-tags: ","
-
-      - name: Docker metadata for frontend
-        id: meta-frontend
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}/${{ inputs.frontend_image_name }}
-          tags: |
-            type=raw,value=${{ steps.qa-tags.outputs.tags }}
-          sep-tags: ","
+      # Inline OCI labels — avoid docker/metadata-action GitHub API connect timeouts (#190).
+      # Tags already come from full-tags / qa-tags above.
+      - name: OCI labels (no metadata-action)
+        id: oci-labels
+        run: |
+          set -euo pipefail
+          CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          SOURCE="https://github.com/${{ github.repository }}"
+          REVISION="${{ github.sha }}"
+          VERSION="qa-latest-${GITHUB_SHA::7}"
+          {
+            echo "backend<<EOF"
+            echo "org.opencontainers.image.created=${CREATED}"
+            echo "org.opencontainers.image.description="
+            echo "org.opencontainers.image.licenses=MIT"
+            echo "org.opencontainers.image.revision=${REVISION}"
+            echo "org.opencontainers.image.source=${SOURCE}"
+            echo "org.opencontainers.image.title=${{ inputs.backend_image_name }}"
+            echo "org.opencontainers.image.url=${SOURCE}"
+            echo "org.opencontainers.image.version=${VERSION}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "frontend<<EOF"
+            echo "org.opencontainers.image.created=${CREATED}"
+            echo "org.opencontainers.image.description="
+            echo "org.opencontainers.image.licenses=MIT"
+            echo "org.opencontainers.image.revision=${REVISION}"
+            echo "org.opencontainers.image.source=${SOURCE}"
+            echo "org.opencontainers.image.title=${{ inputs.frontend_image_name }}"
+            echo "org.opencontainers.image.url=${SOURCE}"
+            echo "org.opencontainers.image.version=${VERSION}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "frontend_test<<EOF"
+            echo "org.opencontainers.image.created=${CREATED}"
+            echo "org.opencontainers.image.description="
+            echo "org.opencontainers.image.licenses=MIT"
+            echo "org.opencontainers.image.revision=${REVISION}"
+            echo "org.opencontainers.image.source=${SOURCE}"
+            echo "org.opencontainers.image.title=keepsake-frontend-test"
+            echo "org.opencontainers.image.url=${SOURCE}"
+            echo "org.opencontainers.image.version=${VERSION}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Resolve FastAPI BASE_IMAGE (versioned tag, not :latest)
         id: fastapi_base
@@ -344,7 +378,7 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: ${{ steps.full-tags.outputs.backend }}
-          labels: ${{ steps.meta-backend.outputs.labels }}
+          labels: ${{ steps.oci-labels.outputs.backend }}
           cache-from: type=gha,scope=${{ inputs.backend_image_name }}
           cache-to: type=gha,mode=max,scope=${{ inputs.backend_image_name }},ignore-error=true
           provenance: false
@@ -365,7 +399,7 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: ${{ steps.full-tags.outputs.frontend }}
-          labels: ${{ steps.meta-frontend.outputs.labels }}
+          labels: ${{ steps.oci-labels.outputs.frontend }}
           cache-from: type=gha,scope=${{ inputs.frontend_image_name }}
           cache-to: type=gha,mode=max,scope=${{ inputs.frontend_image_name }},ignore-error=true
           provenance: false
@@ -421,15 +455,6 @@ jobs:
           echo "tags=${TEST_TAGS}" >> "$GITHUB_OUTPUT"
           echo "Frontend-test tags: ${TEST_TAGS}"
 
-      - name: Docker metadata for frontend-test
-        id: meta-frontend-test
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ inputs.registry }}/${{ steps.registry-owner.outputs.owner }}/keepsake-frontend-test
-          tags: |
-            type=raw,value=${{ steps.frontend-test-tags.outputs.tags }}
-          sep-tags: ","
-
       - name: Format full frontend-test tags (one per line)
         id: full-frontend-test-tags
         run: |
@@ -456,7 +481,7 @@ jobs:
           push: true
           pull: true
           tags: ${{ steps.full-frontend-test-tags.outputs.tags }}
-          labels: ${{ steps.meta-frontend-test.outputs.labels }}
+          labels: ${{ steps.oci-labels.outputs.frontend_test }}
           cache-from: type=gha,scope=${{ inputs.frontend_image_name }}-test
           cache-to: type=gha,mode=max,scope=${{ inputs.frontend_image_name }}-test,ignore-error=true
           provenance: false
