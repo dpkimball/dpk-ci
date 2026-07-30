@@ -88,15 +88,27 @@ permissions:
 jobs:
   update-helm:
     name: Helm PR — ${{ inputs.helm_scope == 'app-stack' && inputs.stack_name || inputs.service_name }} → ${{ inputs.image_tag }}
-    # Gate here (steps job), not on caller `uses:` jobs — secrets in `if` on reusable
-    # workflow call jobs cause zero-job workflow-file startup failures.
-    if: ${{ secrets.PAT_INFRA_PR != '' }}
+    # Do not use secrets.* in job-level if inside reusable workflows — GitHub
+    # rejects the callee (and callers) with a zero-job "workflow file issue".
     runs-on: ${{ inputs.runner }}
     permissions:
       pull-requests: write
 
     steps:
+      - name: Skip when PAT_INFRA_PR unset
+        id: pat_gate
+        env:
+          PAT: ${{ secrets.PAT_INFRA_PR }}
+        run: |
+          if [ -z "$PAT" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "PAT_INFRA_PR not set; skipping Helm PR"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout dpk-infra
+        if: steps.pat_gate.outputs.skip != 'true'
         uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/dpk-infra
@@ -104,6 +116,7 @@ jobs:
           path: infra
 
       - name: Install yq
+        if: steps.pat_gate.outputs.skip != 'true'
         run: |
           # Self-hosted runners have no passwordless sudo; install to user PATH.
           curl -sSL https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 -o yq
@@ -113,7 +126,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Update image fields (single-image)
-        if: inputs.helm_scope != 'app-stack'
+        if: steps.pat_gate.outputs.skip != 'true' && inputs.helm_scope != 'app-stack'
         working-directory: infra
         env:
           VALUES: ${{ inputs.helm_chart_path }}
@@ -136,7 +149,7 @@ jobs:
           echo "✅ Updated $VALUES: repository=${REPO} tag=${TAG} pullPolicy=Always"
 
       - name: Update image tags (app-stack)
-        if: inputs.helm_scope == 'app-stack'
+        if: steps.pat_gate.outputs.skip != 'true' && inputs.helm_scope == 'app-stack'
         working-directory: infra
         env:
           TAG: ${{ inputs.image_tag }}
@@ -161,7 +174,7 @@ jobs:
           git diff "$BACKEND_CHART" "$FRONTEND_CHART" ${PRESTART_CHART:+"$PRESTART_CHART"} || true
 
       - name: Create PR in dpk-infra (single-image)
-        if: inputs.helm_scope != 'app-stack'
+        if: steps.pat_gate.outputs.skip != 'true' && inputs.helm_scope != 'app-stack'
         uses: peter-evans/create-pull-request@v6
         with:
           token: ${{ secrets.PAT_INFRA_PR }}
@@ -183,7 +196,7 @@ jobs:
           delete-branch: true
 
       - name: Create PR in dpk-infra (app-stack)
-        if: inputs.helm_scope == 'app-stack'
+        if: steps.pat_gate.outputs.skip != 'true' && inputs.helm_scope == 'app-stack'
         uses: peter-evans/create-pull-request@v6
         with:
           token: ${{ secrets.PAT_INFRA_PR }}

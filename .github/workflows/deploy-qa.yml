@@ -392,7 +392,9 @@ jobs:
     name: Update Helm Values (Local Image — v1 compat)
     needs: build
     runs-on: ${{ inputs.runner }}
-    if: secrets.PAT_INFRA_PR != '' && inputs.helm_chart_path != '' && inputs.deploy_qa_v2 != true
+    # Do not use secrets.* in job-level if inside reusable workflows — GitHub
+    # rejects the callee with a zero-job "workflow file issue". Gate via steps.
+    if: inputs.helm_chart_path != '' && inputs.deploy_qa_v2 != true
     permissions:
       pull-requests: write
     env:
@@ -405,7 +407,20 @@ jobs:
           echo "local_tag=${{ needs.build.outputs.local_tag }}" >> $GITHUB_OUTPUT
           echo "short_sha=${{ needs.build.outputs.short_sha }}" >> $GITHUB_OUTPUT
 
+      - name: Skip when PAT_INFRA_PR unset
+        id: pat_gate
+        env:
+          PAT: ${{ secrets.PAT_INFRA_PR }}
+        run: |
+          if [ -z "$PAT" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "PAT_INFRA_PR not set; skipping Helm PR"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout dpk-infra
+        if: steps.pat_gate.outputs.skip != 'true'
         uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/dpk-infra
@@ -413,6 +428,7 @@ jobs:
           path: infra
 
       - name: Install yq
+        if: steps.pat_gate.outputs.skip != 'true'
         run: |
           curl -sSL https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 -o yq
           chmod +x yq
@@ -421,6 +437,7 @@ jobs:
           echo "$HOME/.local/bin" >> $GITHUB_PATH
 
       - name: Update Helm values with local registry image
+        if: steps.pat_gate.outputs.skip != 'true'
         working-directory: infra
         env:
           VALUES: ${{ env.HELM_VALUES_PATH }}
@@ -458,6 +475,7 @@ jobs:
           echo "✅ Updated Helm values: repository=${FULL_REPOSITORY} tag=${IMAGE_TAG} pullPolicy=Always"
 
       - name: Create PR with Helm chart update (local image)
+        if: steps.pat_gate.outputs.skip != 'true'
         uses: peter-evans/create-pull-request@v6
         with:
           token: ${{ secrets.PAT_INFRA_PR }}
