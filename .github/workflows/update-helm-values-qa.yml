@@ -80,7 +80,7 @@ on:
     secrets:
       PAT_INFRA_PR:
         description: 'PAT for automated dpk-infra Helm PRs (must not be a personal account token)'
-        required: true
+        required: false
 
 permissions:
   contents: read

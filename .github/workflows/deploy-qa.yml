@@ -109,7 +109,7 @@ on:
       PAT_WORKFLOWGITACTION:
         required: true
       PAT_INFRA_PR:
-        required: true
+        required: false
       HUGGINGFACE_HUB_TOKEN:
         required: false
 
@@ -392,7 +392,7 @@ jobs:
     name: Update Helm Values (Local Image — v1 compat)
     needs: build
     runs-on: ${{ inputs.runner }}
-    if: inputs.helm_chart_path != '' && inputs.deploy_qa_v2 != true
+    if: secrets.PAT_INFRA_PR != '' && inputs.helm_chart_path != '' && inputs.deploy_qa_v2 != true
     permissions:
       pull-requests: write
     env:
@@ -500,6 +500,7 @@ jobs:
     name: Update Helm v2 — GHCR image (app-single)
     needs: [build, promote-ghcr]
     if: >-
+      secrets.PAT_INFRA_PR != '' &&
       inputs.deploy_qa_v2 == true &&
       inputs.helm_chart_path != '' &&
       github.event_name == 'push' &&
@@ -525,6 +526,7 @@ jobs:
     name: Update Helm v2 — local registry (decipher)
     needs: build
     if: >-
+      secrets.PAT_INFRA_PR != '' &&
       inputs.deploy_qa_v2 == true &&
       inputs.helm_chart_path != '' &&
       github.event_name == 'push' &&

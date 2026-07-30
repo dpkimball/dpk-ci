@@ -131,7 +131,7 @@ on:
       PAT_WORKFLOWGITACTION:
         required: true
       PAT_INFRA_PR:
-        required: true
+        required: false
       PRIVATE_PYPI_URL:
         required: false
       PRIVATE_PYPI_USERNAME:
