@@ -157,7 +157,16 @@ Product PR suites (e2e, playwright, lint matrices) stay repo-local. Only **deplo
 | **repo-dashboard via dpk-workspace umbrella** | Missing deploy secrets on the umbrella, `uv.lock` gitignored, no values-qa, extras gap. Keep thin path-filtered CI until checklist or extract to its own repo. |
 | **keepsake-resume** | No GitHub remote / workflows yet. Create repo first, then Library profile. |
 | **pdp** | Java + Python snowflake; not on these Python orchestrators. |
-| **security-audit.yml copies** | Per-repo dispatch for runner-label reasons; leave as-is. |
+
+### Security audit (orchestration in dpk-ci)
+
+| | |
+|--|--|
+| **Reusable** | `security-audit-dispatch.yml` |
+| **Platform** | `dpkimball/security-audit` (`audit-on-request.yml` on isolated runners) |
+| **Consumer** | Thin `.github/workflows/security-audit.yml` with `uses:` + `repository_name` / `classification` |
+
+Do **not** paste the old ~170-line dispatch/wait script into app repos. Do **not** `workflow_call` the scan implementation from the caller (runner labels). Changes to polling/timeouts/logging land once in dpk-ci.
 
 ---
 
