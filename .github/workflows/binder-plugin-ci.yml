@@ -1,0 +1,65 @@
+name: Binder Plugin CI (Reusable)
+
+# Reusable workflow for binder plugin repos (apple-health-binder, garmin-binder,
+# memory-binder, story-binder, weather-binder).
+# Checks out the binder workspace + required sibling plugins, then runs
+# cargo fmt --check and CI=true make b (lint → test → build).
+
+on:
+  workflow_call:
+    inputs:
+      project_name:
+        required: true
+        type: string
+    secrets:
+      PLUGIN_CHECKOUT_TOKEN:
+        required: false
+
+jobs:
+  test:
+    name: Test
+    runs-on: self-hosted
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ${{ inputs.project_name }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/binder
+          path: binder
+          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/garmin-binder
+          path: garmin-binder
+          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/apple-health-binder
+          path: apple-health-binder
+          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/weather-binder
+          path: weather-binder
+          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: dpkimball/dpk-build
+          path: dpk-build
+
+      - name: cargo fmt
+        run: cargo fmt -- --check
+        working-directory: ${{ inputs.project_name }}
+
+      - name: make b
+        run: CI=true make b
+        working-directory: ${{ inputs.project_name }}
+        env:
+          BUILD_ROOT: ${{ github.workspace }}/dpk-build
