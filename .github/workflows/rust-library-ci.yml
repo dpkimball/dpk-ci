@@ -1,0 +1,54 @@
+name: Rust Library CI (Reusable)
+
+# Reusable workflow for Rust library repos using the dpk-build CLI pipeline.
+# Runs: cargo fmt --check, then CI=true make b (lint → test → build).
+#
+# Inputs:
+#   project_name   - repo name; used as checkout path and working directory
+#   path_dep_repo  - optional single Cargo path-dep repo to co-checkout (e.g. "bindb")
+
+on:
+  workflow_call:
+    inputs:
+      project_name:
+        required: true
+        type: string
+      path_dep_repo:
+        required: false
+        type: string
+        default: ''
+    secrets:
+      PLUGIN_CHECKOUT_TOKEN:
+        required: false
+
+jobs:
+  test:
+    name: Test
+    runs-on: self-hosted
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ${{ inputs.project_name }}
+
+      - if: inputs.path_dep_repo != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/${{ inputs.path_dep_repo }}
+          path: ${{ inputs.path_dep_repo }}
+          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: dpkimball/dpk-build
+          path: dpk-build
+
+      - name: cargo fmt
+        run: cargo fmt -- --check
+        working-directory: ${{ inputs.project_name }}
+
+      - name: make b
+        run: CI=true make b
+        working-directory: ${{ inputs.project_name }}
+        env:
+          BUILD_ROOT: ${{ github.workspace }}/dpk-build
