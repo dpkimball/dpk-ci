@@ -8,7 +8,7 @@ name: Binder CI (Reusable)
 on:
   workflow_call:
     secrets:
-      PLUGIN_CHECKOUT_TOKEN:
+      PAT_WORKFLOWGITACTION:
         required: false
 
 jobs:
@@ -25,24 +25,24 @@ jobs:
         with:
           repository: ${{ github.repository_owner }}/bindb
           path: bindb
-          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/dpk2
           path: dpk2
-          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - uses: actions/checkout@v4
         with:
           repository: dpkimball/dpk-build
           path: dpk-build
-          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - name: Install plugins
         working-directory: binder
         env:
-          PLUGIN_CHECKOUT_TOKEN: ${{ secrets.PLUGIN_CHECKOUT_TOKEN }}
+          PLUGIN_CHECKOUT_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION }}
         run: bash ci/install-plugins.sh
 
       - name: cargo fmt
@@ -68,13 +68,13 @@ jobs:
         with:
           repository: ${{ github.repository_owner }}/bindb
           path: bindb
-          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/dpk2
           path: dpk2
-          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - uses: actions/checkout@v4
         with:
@@ -91,7 +91,7 @@ jobs:
       - name: Install plugins
         working-directory: binder
         env:
-          PLUGIN_CHECKOUT_TOKEN: ${{ secrets.PLUGIN_CHECKOUT_TOKEN }}
+          PLUGIN_CHECKOUT_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION }}
         run: bash ci/install-plugins.sh
 
       - name: boundary-check story-binder
