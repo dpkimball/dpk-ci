@@ -2,7 +2,8 @@ name: Binder Plugin CI (Reusable)
 
 # Reusable workflow for binder plugin repos (apple-health-binder, garmin-binder,
 # memory-binder, story-binder, weather-binder).
-# Checks out the binder workspace + required sibling plugins, then runs
+# Each plugin has path deps on binder/crates/binder-core and binder/crates/binder-sdk only.
+# Checks out the plugin + binder workspace + dpk-build, then runs
 # cargo fmt --check and CI=true make b (lint → test → build).
 
 on:
@@ -12,7 +13,7 @@ on:
         required: true
         type: string
     secrets:
-      PLUGIN_CHECKOUT_TOKEN:
+      PAT_WORKFLOWGITACTION:
         required: false
 
 jobs:
@@ -29,31 +30,13 @@ jobs:
         with:
           repository: ${{ github.repository_owner }}/binder
           path: binder
-          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
-
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ github.repository_owner }}/garmin-binder
-          path: garmin-binder
-          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
-
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ github.repository_owner }}/apple-health-binder
-          path: apple-health-binder
-          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
-
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ github.repository_owner }}/weather-binder
-          path: weather-binder
-          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - uses: actions/checkout@v4
         with:
           repository: dpkimball/dpk-build
           path: dpk-build
-          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - name: cargo fmt
         run: cargo fmt -- --check

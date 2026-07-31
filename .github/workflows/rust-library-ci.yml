@@ -28,7 +28,7 @@ on:
         type: boolean
         default: false
     secrets:
-      PLUGIN_CHECKOUT_TOKEN:
+      PAT_WORKFLOWGITACTION:
         required: false
 
 jobs:
@@ -50,20 +50,20 @@ jobs:
         with:
           repository: ${{ github.repository_owner }}/${{ inputs.path_dep_repo }}
           path: ${{ inputs.path_dep_repo }}
-          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - if: inputs.path_dep_repo_2 != ''
         uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/${{ inputs.path_dep_repo_2 }}
           path: ${{ inputs.path_dep_repo_2 }}
-          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - uses: actions/checkout@v4
         with:
           repository: dpkimball/dpk-build
           path: dpk-build
-          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - name: cargo fmt
         run: cargo fmt -- --check
