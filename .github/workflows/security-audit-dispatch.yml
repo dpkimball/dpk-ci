@@ -1,0 +1,207 @@
+name: Security Audit Dispatch (Reusable)
+
+# Tier-2 orchestration: gate → dispatch audit-on-request → wait → surface status.
+# The scan itself runs in dpkimball/security-audit on isolated memoryai runners.
+#
+# Consumer (tier 3):
+#   jobs:
+#     security-audit:
+#       uses: dpkimball/dpk-ci/.github/workflows/security-audit-dispatch.yml@master
+#       with:
+#         repository_name: binder
+#         classification: high
+#       secrets: inherit
+#
+# Do NOT implement the scan here. Do NOT workflow_call audit-repository.yml from
+# consumers — that would run on the caller's runners (missing security-audit labels).
+
+on:
+  workflow_call:
+    inputs:
+      repository_name:
+        description: "Short repo name passed to audit-on-request (e.g. binder)"
+        required: true
+        type: string
+      classification:
+        description: "Repository classification for the audit (e.g. high, medium)"
+        required: false
+        type: string
+        default: "high"
+      github_repository:
+        description: "owner/name for the audited repo; defaults to the calling repository"
+        required: false
+        type: string
+        default: ""
+      audit_repository:
+        description: "owner/name of the security-audit platform repo"
+        required: false
+        type: string
+        default: "dpkimball/security-audit"
+      runner:
+        description: "Runner label for the dispatch/wait job (not the scan)"
+        required: false
+        type: string
+        default: "self-hosted"
+    secrets:
+      SECURITY_AUDIT_READ_TOKEN:
+        required: false
+      PAT_WORKFLOWGITACTION:
+        required: false
+
+jobs:
+  security-audit:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 90
+
+    steps:
+      - name: Decide whether to audit
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export PATH="${HOME}/.local/bin:${PATH}"
+
+          if [[ "${{ github.event_name }}" != "pull_request" ]]; then
+            echo "run_audit=true" >> "$GITHUB_OUTPUT"
+            echo "reason=non-pull_request-event" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          FILES="$(gh api --paginate \
+            "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" \
+            --jq '.[].filename')"
+
+          if [[ -z "${FILES}" ]]; then
+            echo "run_audit=true" >> "$GITHUB_OUTPUT"
+            echo "reason=empty-file-list" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          NON_DOC=""
+          while IFS= read -r f; do
+            [[ -z "${f}" ]] && continue
+            case "${f}" in
+              *.md|*.mdx|*.rst|*.txt) ;;
+              *)
+                NON_DOC="${NON_DOC}${f}"$'\n'
+                ;;
+            esac
+          done <<< "${FILES}"
+
+          if [[ -z "${NON_DOC}" ]]; then
+            echo "run_audit=false" >> "$GITHUB_OUTPUT"
+            echo "reason=docs-only" >> "$GITHUB_OUTPUT"
+            {
+              echo "Docs-only PR (md/mdx/rst/txt); skipping full security audit."
+              echo "${FILES}"
+            }
+          else
+            echo "run_audit=true" >> "$GITHUB_OUTPUT"
+            echo "reason=code-or-config-changes" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Resolve target ref and repository
+        if: steps.gate.outputs.run_audit == 'true'
+        id: target
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            echo "ref=${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          fi
+          GH_REPO="${{ inputs.github_repository }}"
+          if [[ -z "${GH_REPO}" ]]; then
+            GH_REPO="${{ github.repository }}"
+          fi
+          echo "github_repository=${GH_REPO}" >> "$GITHUB_OUTPUT"
+
+      - name: Trigger remote audit
+        if: steps.gate.outputs.run_audit == 'true'
+        id: trigger
+        env:
+          GH_TOKEN: ${{ secrets.SECURITY_AUDIT_READ_TOKEN || secrets.PAT_WORKFLOWGITACTION }}
+        run: |
+          set -euo pipefail
+          export PATH="${HOME}/.local/bin:${PATH}"
+          CORRELATION="${{ github.run_id }}"
+          AUDIT_MODE="${{ github.event_name == 'pull_request' && 'pull-request' || (github.event_name == 'push' && 'default-branch' || 'manual') }}"
+          AUDIT_REPO="${{ inputs.audit_repository }}"
+
+          if [[ -z "${GH_TOKEN:-}" ]]; then
+            echo "::error::Missing SECURITY_AUDIT_READ_TOKEN or PAT_WORKFLOWGITACTION for dispatch."
+            exit 1
+          fi
+
+          gh workflow run audit-on-request.yml \
+            -R "${AUDIT_REPO}" \
+            -f "repository-name=${{ inputs.repository_name }}" \
+            -f "github-repository=${{ steps.target.outputs.github_repository }}" \
+            -f "target-ref=${{ steps.target.outputs.ref }}" \
+            -f "repository-classification=${{ inputs.classification }}" \
+            -f "audit-mode=${AUDIT_MODE}" \
+            -f "full-history=false" \
+            -f "create-issues=false" \
+            -f "caller-run-id=${CORRELATION}"
+
+          echo "correlation=${CORRELATION}" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for audit completion
+        if: steps.gate.outputs.run_audit == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.SECURITY_AUDIT_READ_TOKEN || secrets.PAT_WORKFLOWGITACTION }}
+        run: |
+          set -euo pipefail
+          export PATH="${HOME}/.local/bin:${PATH}"
+          CORRELATION="${{ steps.trigger.outputs.correlation }}"
+          MARKER="[caller:${CORRELATION}]"
+          AUDIT_REPO="${{ inputs.audit_repository }}"
+          RUN_ID=""
+
+          for _ in $(seq 1 30); do
+            RUN_ID=$(gh run list -R "${AUDIT_REPO}" \
+              --workflow audit-on-request.yml \
+              --limit 25 \
+              --json databaseId,displayTitle \
+              --jq ".[] | select(.displayTitle | contains(\"${MARKER}\")) | .databaseId" | head -1)
+            if [[ -n "${RUN_ID}" ]]; then
+              break
+            fi
+            sleep 5
+          done
+
+          if [[ -z "${RUN_ID}" ]]; then
+            echo "::error::Timed out waiting for security audit run to appear."
+            exit 1
+          fi
+
+          echo "Watching remote audit run ${RUN_ID}"
+          gh run watch "${RUN_ID}" -R "${AUDIT_REPO}" --exit-status
+
+      - name: Link remote audit run
+        if: always() && steps.gate.outputs.run_audit == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.SECURITY_AUDIT_READ_TOKEN || secrets.PAT_WORKFLOWGITACTION }}
+        run: |
+          CORRELATION="${{ steps.trigger.outputs.correlation }}"
+          MARKER="[caller:${CORRELATION}]"
+          AUDIT_REPO="${{ inputs.audit_repository }}"
+          RUN_ID=$(gh run list -R "${AUDIT_REPO}" \
+            --workflow audit-on-request.yml \
+            --limit 25 \
+            --json databaseId,displayTitle \
+            --jq ".[] | select(.displayTitle | contains(\"${MARKER}\")) | .databaseId" | head -1) || true
+          if [[ -n "${RUN_ID}" ]]; then
+            URL=$(gh run view "${RUN_ID}" -R "${AUDIT_REPO}" --json url -q .url)
+            echo "### Remote audit run" >> "$GITHUB_STEP_SUMMARY"
+            echo "[View on security-audit](${URL})" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Record docs-only skip
+        if: steps.gate.outputs.run_audit != 'true'
+        run: |
+          {
+            echo "### Security audit skipped"
+            echo "Reason: docs-only PR (changed files are only \`.md\` / \`.mdx\` / \`.rst\` / \`.txt\`)."
+            echo "Full audit still runs on default-branch push, workflow_dispatch, and weekly schedule."
+          } >> "$GITHUB_STEP_SUMMARY"
