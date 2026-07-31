@@ -7,8 +7,8 @@ Workflows are organized in three tiers. Consumers call tier-2 orchestrators only
 | Tier | Role | Files |
 |------|------|-------|
 | 1 — Atomic helpers | Single-responsibility steps; not called by consumers for Helm | `promote-local-to-ghcr.yml`, `update-helm-values-qa.yml`, `build-qa-images-blue-green.yml` *(dual-image build only)* |
-| 2 — Orchestrators | Compose tier-1 helpers; consumers call these | `deploy-qa.yml` *(canonical)*, `deploy-qa-app-dual.yml` *(app stacks)*, `test-and-build-ai.yml` *(alias — `deploy_qa_v2: false` default)*, `test-build-publish-python-package.yml` |
-| 3 — Consumer workflows | Thin `workflow_call` + project-specific inputs | each app's `ci.yml` |
+| 2 — Orchestrators | Compose tier-1 helpers; consumers call these | `deploy-qa.yml` *(canonical)*, `deploy-qa-app-dual.yml` *(app stacks)*, `test-and-build-ai.yml` *(alias — `deploy_qa_v2: false` default)*, `test-build-publish-python-package.yml`, `security-audit-dispatch.yml` *(dispatch+wait to security-audit)* |
+| 3 — Consumer workflows | Thin `workflow_call` + project-specific inputs | each app's `ci.yml`, each app's `security-audit.yml` |
 
 ```
 consumer ci.yml / update-qa-on-merge*.yml
@@ -392,10 +392,28 @@ Updates Helm values in dpk-infra and opens a PR via `peter-evans/create-pull-req
 
 **Inputs:** `helm_chart_path` (required), `image_repository` (required), `image_tag` (required), `service_name` (required), `runner`
 
+#### `security-audit-dispatch.yml`
+
+Orchestrates PR/default-branch security audits: docs-only gate → dispatch `audit-on-request.yml` in `dpkimball/security-audit` → wait → link run. The scan runs on isolated `memoryai` runners owned by **security-audit**, not on the caller.
+
+**Consumer:**
+```yaml
+jobs:
+  security-audit:
+    uses: dpkimball/dpk-ci/.github/workflows/security-audit-dispatch.yml@master
+    with:
+      repository_name: binder
+      classification: high
+    secrets: inherit
+```
+
+**Inputs:** `repository_name` (required), `classification` (default `high`), `github_repository` (optional; defaults to caller), `audit_repository`, `runner`
+
+**Secrets:** `SECURITY_AUDIT_READ_TOKEN` or `PAT_WORKFLOWGITACTION` (via `secrets: inherit`)
+
 ---
 
 ## Future Workflows
 
 Additional reusable workflows planned:
 - `deploy-k8s.yml` - Deploy to Kubernetes using Helm
-- `security-scan.yml` - Scan images for vulnerabilities
