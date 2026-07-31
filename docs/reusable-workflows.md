@@ -394,7 +394,7 @@ Updates Helm values in dpk-infra and opens a PR via `peter-evans/create-pull-req
 
 #### `security-audit-dispatch.yml`
 
-Orchestrates PR/default-branch security audits: docs-only gate → dispatch `audit-on-request.yml` in `dpkimball/security-audit` → wait → link run. The scan runs on isolated `memoryai` runners owned by **security-audit**, not on the caller.
+Orchestrates PR/default-branch security audits: docs-only gate → dispatch `audit-on-request.yml` in `dpkimball/security-audit` → sparse-poll wait → link run. The scan runs on isolated `memoryai` runners owned by **security-audit**, not on the caller. Dispatch staggers and retries on GitHub PAT rate limits (many concurrent consumer PRs share one token).
 
 **Consumer:**
 ```yaml
