@@ -123,7 +123,9 @@ jobs:
           GH_TOKEN: ${{ secrets.SECURITY_AUDIT_READ_TOKEN || secrets.PAT_WORKFLOWGITACTION }}
         run: |
           set -euo pipefail
-          export PATH="${HOME}/.local/bin:${PATH}"
+          export PATH="${HOME}/.local/bin:/usr/local/bin:${PATH}"
+          command -v gh >/dev/null || { echo "::error::gh CLI not found on runner PATH"; exit 1; }
+
           CORRELATION="${{ github.run_id }}"
           AUDIT_MODE="${{ github.event_name == 'pull_request' && 'pull-request' || (github.event_name == 'push' && 'default-branch' || 'manual') }}"
           AUDIT_REPO="${{ inputs.audit_repository }}"
@@ -133,16 +135,41 @@ jobs:
             exit 1
           fi
 
-          gh workflow run audit-on-request.yml \
-            -R "${AUDIT_REPO}" \
-            -f "repository-name=${{ inputs.repository_name }}" \
-            -f "github-repository=${{ steps.target.outputs.github_repository }}" \
-            -f "target-ref=${{ steps.target.outputs.ref }}" \
-            -f "repository-classification=${{ inputs.classification }}" \
-            -f "audit-mode=${AUDIT_MODE}" \
-            -f "full-history=false" \
-            -f "create-issues=false" \
-            -f "caller-run-id=${CORRELATION}"
+          # Stagger concurrent consumer jobs so one PAT does not burst-dispatch.
+          JITTER=$(( CORRELATION % 45 ))
+          echo "Staggering dispatch by ${JITTER}s (correlation=${CORRELATION})"
+          sleep "${JITTER}"
+
+          attempt=1
+          while true; do
+            if out=$(gh workflow run audit-on-request.yml \
+              -R "${AUDIT_REPO}" \
+              -f "repository-name=${{ inputs.repository_name }}" \
+              -f "github-repository=${{ steps.target.outputs.github_repository }}" \
+              -f "target-ref=${{ steps.target.outputs.ref }}" \
+              -f "repository-classification=${{ inputs.classification }}" \
+              -f "audit-mode=${AUDIT_MODE}" \
+              -f "full-history=false" \
+              -f "create-issues=false" \
+              -f "caller-run-id=${CORRELATION}" 2>&1); then
+              break
+            fi
+            if echo "${out}" | grep -qiE 'rate limit|403|secondary rate'; then
+              wait_s=$(( attempt * 60 ))
+              echo "::warning::Dispatch hit GitHub rate limit (attempt ${attempt}); sleeping ${wait_s}s"
+              sleep "${wait_s}"
+              attempt=$(( attempt + 1 ))
+              if [[ "${attempt}" -gt 6 ]]; then
+                echo "::error::Dispatch failed after rate-limit retries:"
+                echo "${out}"
+                exit 1
+              fi
+              continue
+            fi
+            echo "::error::Dispatch failed:"
+            echo "${out}"
+            exit 1
+          done
 
           echo "correlation=${CORRELATION}" >> "$GITHUB_OUTPUT"
 
@@ -152,50 +179,96 @@ jobs:
           GH_TOKEN: ${{ secrets.SECURITY_AUDIT_READ_TOKEN || secrets.PAT_WORKFLOWGITACTION }}
         run: |
           set -euo pipefail
-          export PATH="${HOME}/.local/bin:${PATH}"
+          export PATH="${HOME}/.local/bin:/usr/local/bin:${PATH}"
           CORRELATION="${{ steps.trigger.outputs.correlation }}"
           MARKER="[caller:${CORRELATION}]"
           AUDIT_REPO="${{ inputs.audit_repository }}"
           RUN_ID=""
 
-          for _ in $(seq 1 30); do
-            RUN_ID=$(gh run list -R "${AUDIT_REPO}" \
+          # Prefer sparse polling over `gh run watch` (watch hammers the API every ~3s).
+          find_run() {
+            gh run list -R "${AUDIT_REPO}" \
               --workflow audit-on-request.yml \
-              --limit 25 \
+              --limit 40 \
               --json databaseId,displayTitle \
-              --jq ".[] | select(.displayTitle | contains(\"${MARKER}\")) | .databaseId" | head -1)
+              --jq ".[] | select(.displayTitle | contains(\"${MARKER}\")) | .databaseId" \
+              | head -1
+          }
+
+          for i in $(seq 1 40); do
+            if ! RUN_ID=$(find_run 2> /tmp/sa-find.err); then
+              err=$(cat /tmp/sa-find.err || true)
+              if echo "${err}" | grep -qiE 'rate limit|403|secondary rate'; then
+                echo "::warning::Rate limited while finding audit run; sleeping 90s"
+                sleep 90
+                continue
+              fi
+              echo "${err}" >&2
+              RUN_ID=""
+            fi
             if [[ -n "${RUN_ID}" ]]; then
               break
             fi
-            sleep 5
+            sleep 15
           done
 
           if [[ -z "${RUN_ID}" ]]; then
-            echo "::error::Timed out waiting for security audit run to appear."
+            echo "::error::Timed out waiting for security audit run to appear (${MARKER})."
             exit 1
           fi
 
-          echo "Watching remote audit run ${RUN_ID}"
-          gh run watch "${RUN_ID}" -R "${AUDIT_REPO}" --exit-status
+          echo "Polling remote audit run ${RUN_ID}"
+          for i in $(seq 1 120); do
+            if ! STATUS=$(gh run view "${RUN_ID}" -R "${AUDIT_REPO}" \
+              --json status --jq .status 2> /tmp/sa-view.err); then
+              err=$(cat /tmp/sa-view.err || true)
+              if echo "${err}" | grep -qiE 'rate limit|403|secondary rate'; then
+                echo "::warning::Rate limited while polling run ${RUN_ID}; sleeping 90s"
+                sleep 90
+                continue
+              fi
+              echo "::error::Failed to view run ${RUN_ID}:"
+              echo "${err}"
+              exit 1
+            fi
+            if [[ "${STATUS}" == "completed" ]]; then
+              CONCLUSION=$(gh run view "${RUN_ID}" -R "${AUDIT_REPO}" \
+                --json conclusion --jq .conclusion)
+              echo "Remote audit completed: conclusion=${CONCLUSION}"
+              if [[ "${CONCLUSION}" == "success" || "${CONCLUSION}" == "skipped" || "${CONCLUSION}" == "neutral" ]]; then
+                exit 0
+              fi
+              echo "::error::Remote security audit failed (conclusion=${CONCLUSION})."
+              exit 1
+            fi
+            sleep 20
+          done
+
+          echo "::error::Timed out waiting for remote audit run ${RUN_ID} to finish."
+          exit 1
 
       - name: Link remote audit run
         if: always() && steps.gate.outputs.run_audit == 'true'
         env:
           GH_TOKEN: ${{ secrets.SECURITY_AUDIT_READ_TOKEN || secrets.PAT_WORKFLOWGITACTION }}
         run: |
+          set +e
+          export PATH="${HOME}/.local/bin:/usr/local/bin:${PATH}"
+          command -v gh >/dev/null || { echo "gh not on PATH; skipping remote link"; exit 0; }
           CORRELATION="${{ steps.trigger.outputs.correlation }}"
           MARKER="[caller:${CORRELATION}]"
           AUDIT_REPO="${{ inputs.audit_repository }}"
           RUN_ID=$(gh run list -R "${AUDIT_REPO}" \
             --workflow audit-on-request.yml \
-            --limit 25 \
+            --limit 40 \
             --json databaseId,displayTitle \
-            --jq ".[] | select(.displayTitle | contains(\"${MARKER}\")) | .databaseId" | head -1) || true
+            --jq ".[] | select(.displayTitle | contains(\"${MARKER}\")) | .databaseId" | head -1)
           if [[ -n "${RUN_ID}" ]]; then
             URL=$(gh run view "${RUN_ID}" -R "${AUDIT_REPO}" --json url -q .url)
             echo "### Remote audit run" >> "$GITHUB_STEP_SUMMARY"
             echo "[View on security-audit](${URL})" >> "$GITHUB_STEP_SUMMARY"
           fi
+          exit 0
 
       - name: Record docs-only skip
         if: steps.gate.outputs.run_audit != 'true'
