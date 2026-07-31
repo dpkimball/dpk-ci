@@ -63,6 +63,7 @@ jobs:
         with:
           repository: dpkimball/dpk-build
           path: dpk-build
+          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
 
       - name: cargo fmt
         run: cargo fmt -- --check
