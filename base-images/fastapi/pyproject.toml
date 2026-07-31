@@ -6,8 +6,9 @@ requires-python = ">=3.12,<3.13"
 
 dependencies = [
     # FastAPI core dependencies
-    "fastapi[standard]<1.0.0,>=0.114.2",
-    "python-multipart<1.0.0,>=0.0.7",
+    # >=0.121 so resolver can satisfy starlette>=0.49.1 (CVE floor for 0.46.2)
+    "fastapi[standard]<1.0.0,>=0.121.0",
+    "python-multipart<1.0.0,>=0.0.30",
     "email-validator<3.0.0.0,>=2.1.0.post1",
     "passlib[bcrypt]<2.0.0,>=1.7.4",
     "tenacity<9.0.0,>=8.2.3",
@@ -20,8 +21,9 @@ dependencies = [
     "sqlmodel<1.0.0,>=0.0.21",
     "bcrypt==4.0.1", # Pin bcrypt due to passlib compatibility issues
     "pydantic-settings<3.0.0,>=2.2.1",
-    "sentry-sdk[fastapi]<2.0.0,>=1.40.6",
-    "pyjwt<3.0.0,>=2.8.0",
+    # Allow sentry-sdk 2.x — fastapi[standard]>=0.121 pulls fastapi-cli that needs it
+    "sentry-sdk[fastapi]>=2.20.0",
+    "pyjwt<3.0.0,>=2.13.0",
     "boto3<1.37.3,>=1.10.2",
     # Note: keepsake-services is NOT included - it's installed in app images
     "python-json-logger",
@@ -34,4 +36,11 @@ dependencies = [
 
 [tool.uv]
 dev-dependencies = []
-
+# Transitive CVE floors from dpk-ci audit-generated issues (#155–#177).
+constraint-dependencies = [
+    "lxml>=6.1.0",
+    "mako>=1.3.12",
+    "protobuf>=6.33.5",
+    "starlette>=0.49.1",
+    "urllib3>=2.7.0",
+]
