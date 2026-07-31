@@ -1,0 +1,119 @@
+name: Binder CI (Reusable)
+
+# Reusable workflow for the binder workspace (24-crate native desktop app).
+# Two jobs:
+#   test          - cargo fmt --check + CI=true make b (clippy --workspace + cargo test --all + cargo build --release --workspace)
+#   boundary-check - cargo xtask boundary-check for each installed plugin
+
+on:
+  workflow_call:
+    secrets:
+      PLUGIN_CHECKOUT_TOKEN:
+        required: false
+
+jobs:
+  test:
+    name: Test
+    runs-on: self-hosted
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: binder
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/bindb
+          path: bindb
+          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/dpk2
+          path: dpk2
+          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: dpkimball/dpk-build
+          path: dpk-build
+
+      - name: Install plugins
+        working-directory: binder
+        env:
+          PLUGIN_CHECKOUT_TOKEN: ${{ secrets.PLUGIN_CHECKOUT_TOKEN }}
+        run: bash ci/install-plugins.sh
+
+      - name: cargo fmt
+        run: cargo fmt -- --check
+        working-directory: binder
+
+      - name: make b
+        run: CI=true make b
+        working-directory: binder
+        env:
+          BUILD_ROOT: ${{ github.workspace }}/dpk-build
+
+  boundary-check:
+    name: Boundary Check
+    runs-on: self-hosted
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: binder
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/bindb
+          path: bindb
+          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/dpk2
+          path: dpk2
+          token: ${{ secrets.PLUGIN_CHECKOUT_TOKEN || github.token }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/story-binder
+          path: story-binder
+        continue-on-error: true
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/memory-binder
+          path: memory-binder
+        continue-on-error: true
+
+      - name: Install plugins
+        working-directory: binder
+        env:
+          PLUGIN_CHECKOUT_TOKEN: ${{ secrets.PLUGIN_CHECKOUT_TOKEN }}
+        run: bash ci/install-plugins.sh
+
+      - name: boundary-check story-binder
+        if: hashFiles('story-binder/Cargo.toml') != ''
+        working-directory: binder
+        run: cargo xtask boundary-check --app story-binder --manifest-path ../story-binder/Cargo.toml
+
+      - name: boundary-check memory-binder
+        if: hashFiles('memory-binder/Cargo.toml') != ''
+        working-directory: binder
+        run: cargo xtask boundary-check --app memory-binder --manifest-path ../memory-binder/Cargo.toml
+
+      - name: boundary-check garmin-binder
+        if: hashFiles('garmin-binder/Cargo.toml') != ''
+        working-directory: binder
+        run: cargo xtask boundary-check --app garmin-binder --manifest-path ../garmin-binder/Cargo.toml
+
+      - name: boundary-check apple-health-binder
+        if: hashFiles('apple-health-binder/Cargo.toml') != ''
+        working-directory: binder
+        run: cargo xtask boundary-check --app apple-health-binder --manifest-path ../apple-health-binder/Cargo.toml
+
+      - name: boundary-check weather-binder
+        if: hashFiles('weather-binder/Cargo.toml') != ''
+        working-directory: binder
+        run: cargo xtask boundary-check --app weather-binder --manifest-path ../weather-binder/Cargo.toml
