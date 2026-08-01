@@ -1,6 +1,6 @@
 # Frontend Base Image
 
-This base image contains all Node.js dependencies and Playwright browsers for the Keepsake frontend, but no application code.
+This base image contains all Node.js dependencies and Playwright browsers for the DPK frontend, but no application code.
 
 ## What's Included
 
@@ -17,7 +17,7 @@ This base image contains all Node.js dependencies and Playwright browsers for th
 ## Building
 
 ```bash
-docker build -f Dockerfile.base -t ghcr.io/dpkimball/keepsake-frontend-base:latest .
+docker build -f Dockerfile.base -t ghcr.io/dpkimball/dpk-frontend-base:latest .
 ```
 
 ## Usage
@@ -25,7 +25,7 @@ docker build -f Dockerfile.base -t ghcr.io/dpkimball/keepsake-frontend-base:late
 Application Dockerfiles use this as a base:
 
 ```dockerfile
-ARG BASE_IMAGE=ghcr.io/dpkimball/keepsake-frontend-base:latest
+ARG BASE_IMAGE=ghcr.io/dpkimball/dpk-frontend-base:latest
 FROM ${BASE_IMAGE} AS base-stage
 
 # Copy application code
