@@ -1,8 +1,12 @@
 name: Security Audit Dispatch (Reusable)
 
 # Tier-2 orchestration (Phase 2): gate → HTTP POST to Security Audit service.
-# Fire-and-forget: branch protection keys off the GitHub Check Run created by
-# the service, not this workflow job and not cross-repo Actions polling.
+#
+# Intended (GitHub App installed): report_check=true, fire-and-forget; branch
+# protection keys off the Check Run created by the service.
+#
+# Transitional (PAT only — Check Runs API requires a GitHub App): report_check=false
+# and this job polls GET /v1/audits/{id} until the worker finishes.
 #
 # Consumer (tier 3), e.g. dpk-sdk:
 #   jobs:
@@ -149,30 +153,86 @@ jobs:
             exit 1
           fi
 
-          BODY=$(jq -n \
-            --arg repo "${{ steps.target.outputs.github_repository }}" \
-            --arg ref "${{ steps.target.outputs.ref }}" \
-            --arg mode "${{ steps.target.outputs.audit_mode }}" \
-            --arg corr "${{ github.run_id }}" \
-            '{
-              github_repository: $repo,
-              target_ref: $ref,
-              audit_mode: $mode,
-              full_history: false,
-              report_check: true,
-              correlation_id: $corr
-            }')
+          # Prefer Check Run path when a GitHub App is wired. Fall back to poll
+          # mode when the API returns 502 (PAT cannot create Check Runs).
+          REQUEST_AUDIT() {
+            local report_check="$1"
+            jq -n \
+              --arg repo "${{ steps.target.outputs.github_repository }}" \
+              --arg ref "${{ steps.target.outputs.ref }}" \
+              --arg mode "${{ steps.target.outputs.audit_mode }}" \
+              --arg corr "${{ github.run_id }}" \
+              --argjson report_check "${report_check}" \
+              '{
+                github_repository: $repo,
+                target_ref: $ref,
+                audit_mode: $mode,
+                full_history: false,
+                report_check: $report_check,
+                correlation_id: $corr
+              }' > /tmp/audit-request.json
 
-          echo "POST ${AUDIT_API_URL%/}/v1/audits for ${{ inputs.repository_name }} (${{ inputs.classification }})"
-          HTTP_CODE=$(curl -sS -w "%{http_code}" -o /tmp/audit-response.json \
-            -X POST "${AUDIT_API_URL%/}/v1/audits" \
-            -H "Authorization: Bearer ${AUDIT_API_KEY}" \
-            -H "Content-Type: application/json" \
-            -d "${BODY}")
+            echo "POST ${AUDIT_API_URL%/}/v1/audits for ${{ inputs.repository_name }} (${{ inputs.classification }}) report_check=${report_check}"
+            HTTP_CODE=$(curl -sS -w "%{http_code}" -o /tmp/audit-response.json \
+              -X POST "${AUDIT_API_URL%/}/v1/audits" \
+              -H "Authorization: Bearer ${AUDIT_API_KEY}" \
+              -H "Content-Type: application/json" \
+              -d @/tmp/audit-request.json)
+            echo "HTTP ${HTTP_CODE}"
+            cat /tmp/audit-response.json
+            echo
+          }
 
-          echo "HTTP ${HTTP_CODE}"
-          cat /tmp/audit-response.json
-          echo
+          POLL_AUDIT() {
+            local audit_id="$1"
+            local deadline=$((SECONDS + 1800))
+            echo "Polling ${AUDIT_API_URL%/}/v1/audits/${audit_id} (timeout 30m)"
+            while (( SECONDS < deadline )); do
+              HTTP_CODE=$(curl -sS -w "%{http_code}" -o /tmp/audit-status.json \
+                -H "Authorization: Bearer ${AUDIT_API_KEY}" \
+                "${AUDIT_API_URL%/}/v1/audits/${audit_id}" || echo "000")
+              if [[ "${HTTP_CODE}" != "200" ]]; then
+                echo "status HTTP ${HTTP_CODE}; retrying..."
+                sleep 10
+                continue
+              fi
+              STATUS=$(jq -r '.status // empty' /tmp/audit-status.json)
+              CONCLUSION=$(jq -r '.conclusion // empty' /tmp/audit-status.json)
+              echo "status=${STATUS} conclusion=${CONCLUSION}"
+              case "${STATUS}" in
+                succeeded)
+                  {
+                    echo "### Security audit completed (poll mode)"
+                    echo "- audit_id: \`${audit_id}\`"
+                    echo "- conclusion: \`${CONCLUSION}\`"
+                  } >> "$GITHUB_STEP_SUMMARY"
+                  if [[ "${CONCLUSION}" == "success" || "${CONCLUSION}" == "neutral" || -z "${CONCLUSION}" ]]; then
+                    exit 0
+                  fi
+                  echo "::error::Audit concluded ${CONCLUSION}"
+                  exit 1
+                  ;;
+                failed)
+                  {
+                    echo "### Security audit failed"
+                    echo "- audit_id: \`${audit_id}\`"
+                    echo "- conclusion: \`${CONCLUSION}\`"
+                  } >> "$GITHUB_STEP_SUMMARY"
+                  echo "::error::Audit job failed (conclusion=${CONCLUSION})"
+                  exit 1
+                  ;;
+              esac
+              sleep 15
+            done
+            echo "::error::Timed out waiting for audit ${audit_id}"
+            exit 1
+          }
+
+          REQUEST_AUDIT true
+          if [[ "${HTTP_CODE}" == "502" ]]; then
+            echo "::warning::Check Run path unavailable (likely no GitHub App). Falling back to poll mode."
+            REQUEST_AUDIT false
+          fi
 
           if [[ "${HTTP_CODE}" == "202" ]]; then
             if ! jq -e '.audit_id' /tmp/audit-response.json >/dev/null; then
@@ -182,19 +242,20 @@ jobs:
             AUDIT_ID=$(jq -r '.audit_id' /tmp/audit-response.json)
             CHECK_URL=$(jq -r '.check_run_url // empty' /tmp/audit-response.json)
             echo "audit_id=${AUDIT_ID}" >> "$GITHUB_OUTPUT"
-            {
-              echo "### Security audit accepted"
-              echo "- repository: \`${{ steps.target.outputs.github_repository }}\`"
-              echo "- audit_id: \`${AUDIT_ID}\`"
-              echo "- mode: \`${{ steps.target.outputs.audit_mode }}\`"
-              if [[ -n "${CHECK_URL}" ]]; then
+            if [[ -n "${CHECK_URL}" ]]; then
+              {
+                echo "### Security audit accepted"
+                echo "- repository: \`${{ steps.target.outputs.github_repository }}\`"
+                echo "- audit_id: \`${AUDIT_ID}\`"
+                echo "- mode: \`${{ steps.target.outputs.audit_mode }}\`"
                 echo "- check run: ${CHECK_URL}"
-              fi
-              echo
-              echo "This job exits after accept. Branch protection waits on the"
-              echo "\`security-audit\` Check Run posted by the audit service."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+                echo
+                echo "This job exits after accept. Branch protection waits on the"
+                echo "\`security-audit\` Check Run posted by the audit service."
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            POLL_AUDIT "${AUDIT_ID}"
           fi
 
           if [[ "${HTTP_CODE}" == "409" ]]; then
@@ -206,19 +267,18 @@ jobs:
               echo "::error::409 response has unexpected status (expected \"in-flight\")"
               exit 1
             fi
-            CHECK_RUN_URL=$(jq -r '.check_run_url // empty' /tmp/audit-response.json)
-            if [[ -z "${CHECK_RUN_URL}" ]]; then
-              echo "::error::409 response has no check_run_url; branch protection will not receive a Check Run"
-              exit 1
-            fi
             AUDIT_ID=$(jq -r '.audit_id' /tmp/audit-response.json)
+            CHECK_RUN_URL=$(jq -r '.check_run_url // empty' /tmp/audit-response.json)
             echo "audit_id=${AUDIT_ID}" >> "$GITHUB_OUTPUT"
-            {
-              echo "### Security audit already in flight"
-              echo "- audit_id: \`${AUDIT_ID}\`"
-              echo "- check run: ${CHECK_RUN_URL}"
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            if [[ -n "${CHECK_RUN_URL}" ]]; then
+              {
+                echo "### Security audit already in flight"
+                echo "- audit_id: \`${AUDIT_ID}\`"
+                echo "- check run: ${CHECK_RUN_URL}"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            POLL_AUDIT "${AUDIT_ID}"
           fi
 
           echo "::error::Audit request failed with HTTP ${HTTP_CODE}"
