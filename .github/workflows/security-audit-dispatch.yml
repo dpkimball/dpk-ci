@@ -1,29 +1,35 @@
 name: Security Audit Dispatch (Reusable)
 
-# Tier-2 orchestration: gate → dispatch audit-on-request → wait → surface status.
-# The scan itself runs in dpkimball/security-audit on isolated memoryai runners.
+# Tier-2 orchestration (Phase 2): gate → HTTP POST to Security Audit service.
+# Fire-and-forget: branch protection keys off the GitHub Check Run created by
+# the service, not this workflow job and not cross-repo Actions polling.
 #
-# Consumer (tier 3):
+# Consumer (tier 3), e.g. dpk-sdk:
 #   jobs:
 #     security-audit:
 #       uses: dpkimball/dpk-ci/.github/workflows/security-audit-dispatch.yml@master
 #       with:
-#         repository_name: binder
+#         repository_name: dpk-sdk
+#         github_repository: dpkimball/dpk-sdk
 #         classification: high
 #       secrets: inherit
 #
+# Required for the HTTP path:
+#   vars.SECURITY_AUDIT_API_URL   (e.g. https://security-audit.internal.memoryai)
+#   secrets.SECURITY_AUDIT_API_KEY
+#
 # Do NOT implement the scan here. Do NOT workflow_call audit-repository.yml from
-# consumers — that would run on the caller's runners (missing security-audit labels).
+# consumers — that would run on the caller's runners (missing isolation).
 
 on:
   workflow_call:
     inputs:
       repository_name:
-        description: "Short repo name passed to audit-on-request (e.g. binder)"
+        description: "Short repo name (e.g. dpk-sdk); informational for logs"
         required: true
         type: string
       classification:
-        description: "Repository classification for the audit (e.g. high, medium)"
+        description: "Repository classification (must match security-audit registry)"
         required: false
         type: string
         default: "high"
@@ -32,17 +38,20 @@ on:
         required: false
         type: string
         default: ""
-      audit_repository:
-        description: "owner/name of the security-audit platform repo"
-        required: false
-        type: string
-        default: "dpkimball/security-audit"
       runner:
-        description: "Runner label for the dispatch/wait job (not the scan)"
+        description: "Runner label for the thin client job (not the scan)"
         required: false
         type: string
         default: "self-hosted"
+      api_url:
+        description: "Override API base URL; defaults to vars.SECURITY_AUDIT_API_URL"
+        required: false
+        type: string
+        default: ""
     secrets:
+      SECURITY_AUDIT_API_KEY:
+        required: false
+      # Legacy secrets kept optional so existing consumers keep compiling.
       SECURITY_AUDIT_READ_TOKEN:
         required: false
       PAT_WORKFLOWGITACTION:
@@ -51,7 +60,7 @@ on:
 jobs:
   security-audit:
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 15
 
     steps:
       - name: Decide whether to audit
@@ -107,8 +116,13 @@ jobs:
         run: |
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
             echo "ref=${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
+            echo "audit_mode=pull-request" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event_name }}" == "push" ]]; then
+            echo "ref=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+            echo "audit_mode=default-branch" >> "$GITHUB_OUTPUT"
           else
             echo "ref=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+            echo "audit_mode=manual" >> "$GITHUB_OUTPUT"
           fi
           GH_REPO="${{ inputs.github_repository }}"
           if [[ -z "${GH_REPO}" ]]; then
@@ -116,159 +130,99 @@ jobs:
           fi
           echo "github_repository=${GH_REPO}" >> "$GITHUB_OUTPUT"
 
-      - name: Trigger remote audit
+      - name: Request audit (HTTP)
         if: steps.gate.outputs.run_audit == 'true'
-        id: trigger
+        id: request
         env:
-          GH_TOKEN: ${{ secrets.SECURITY_AUDIT_READ_TOKEN || secrets.PAT_WORKFLOWGITACTION }}
+          AUDIT_API_URL: ${{ inputs.api_url || vars.SECURITY_AUDIT_API_URL }}
+          AUDIT_API_KEY: ${{ secrets.SECURITY_AUDIT_API_KEY }}
         run: |
           set -euo pipefail
-          export PATH="${HOME}/.local/bin:/usr/local/bin:${PATH}"
-          command -v gh >/dev/null || { echo "::error::gh CLI not found on runner PATH"; exit 1; }
+          export PATH="${HOME}/.local/bin:${PATH}"
 
-          CORRELATION="${{ github.run_id }}"
-          AUDIT_MODE="${{ github.event_name == 'pull_request' && 'pull-request' || (github.event_name == 'push' && 'default-branch' || 'manual') }}"
-          AUDIT_REPO="${{ inputs.audit_repository }}"
-
-          if [[ -z "${GH_TOKEN:-}" ]]; then
-            echo "::error::Missing SECURITY_AUDIT_READ_TOKEN or PAT_WORKFLOWGITACTION for dispatch."
+          if [[ -z "${AUDIT_API_URL:-}" ]]; then
+            echo "::error::SECURITY_AUDIT_API_URL is not set (org/repo variable) and api_url input is empty."
+            exit 1
+          fi
+          if [[ -z "${AUDIT_API_KEY:-}" ]]; then
+            echo "::error::SECURITY_AUDIT_API_KEY secret is missing."
             exit 1
           fi
 
-          # Stagger concurrent consumer jobs so one PAT does not burst-dispatch.
-          JITTER=$(( CORRELATION % 45 ))
-          echo "Staggering dispatch by ${JITTER}s (correlation=${CORRELATION})"
-          sleep "${JITTER}"
+          BODY=$(jq -n \
+            --arg repo "${{ steps.target.outputs.github_repository }}" \
+            --arg ref "${{ steps.target.outputs.ref }}" \
+            --arg mode "${{ steps.target.outputs.audit_mode }}" \
+            --arg corr "${{ github.run_id }}" \
+            '{
+              github_repository: $repo,
+              target_ref: $ref,
+              audit_mode: $mode,
+              full_history: false,
+              report_check: true,
+              correlation_id: $corr
+            }')
 
-          attempt=1
-          while true; do
-            if out=$(gh workflow run audit-on-request.yml \
-              -R "${AUDIT_REPO}" \
-              -f "repository-name=${{ inputs.repository_name }}" \
-              -f "github-repository=${{ steps.target.outputs.github_repository }}" \
-              -f "target-ref=${{ steps.target.outputs.ref }}" \
-              -f "repository-classification=${{ inputs.classification }}" \
-              -f "audit-mode=${AUDIT_MODE}" \
-              -f "full-history=false" \
-              -f "create-issues=false" \
-              -f "caller-run-id=${CORRELATION}" 2>&1); then
-              break
+          echo "POST ${AUDIT_API_URL%/}/v1/audits for ${{ inputs.repository_name }} (${{ inputs.classification }})"
+          HTTP_CODE=$(curl -sS -w "%{http_code}" -o /tmp/audit-response.json \
+            -X POST "${AUDIT_API_URL%/}/v1/audits" \
+            -H "Authorization: Bearer ${AUDIT_API_KEY}" \
+            -H "Content-Type: application/json" \
+            -d "${BODY}")
+
+          echo "HTTP ${HTTP_CODE}"
+          cat /tmp/audit-response.json
+          echo
+
+          if [[ "${HTTP_CODE}" == "202" ]]; then
+            if ! jq -e '.audit_id' /tmp/audit-response.json >/dev/null; then
+              echo "::error::202 response missing audit_id"
+              exit 1
             fi
-            if echo "${out}" | grep -qiE 'rate limit|403|secondary rate'; then
-              wait_s=$(( attempt * 60 ))
-              echo "::warning::Dispatch hit GitHub rate limit (attempt ${attempt}); sleeping ${wait_s}s"
-              sleep "${wait_s}"
-              attempt=$(( attempt + 1 ))
-              if [[ "${attempt}" -gt 6 ]]; then
-                echo "::error::Dispatch failed after rate-limit retries:"
-                echo "${out}"
-                exit 1
+            AUDIT_ID=$(jq -r '.audit_id' /tmp/audit-response.json)
+            CHECK_URL=$(jq -r '.check_run_url // empty' /tmp/audit-response.json)
+            echo "audit_id=${AUDIT_ID}" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Security audit accepted"
+              echo "- repository: \`${{ steps.target.outputs.github_repository }}\`"
+              echo "- audit_id: \`${AUDIT_ID}\`"
+              echo "- mode: \`${{ steps.target.outputs.audit_mode }}\`"
+              if [[ -n "${CHECK_URL}" ]]; then
+                echo "- check run: ${CHECK_URL}"
               fi
-              continue
-            fi
-            echo "::error::Dispatch failed:"
-            echo "${out}"
-            exit 1
-          done
-
-          echo "correlation=${CORRELATION}" >> "$GITHUB_OUTPUT"
-
-      - name: Wait for audit completion
-        if: steps.gate.outputs.run_audit == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.SECURITY_AUDIT_READ_TOKEN || secrets.PAT_WORKFLOWGITACTION }}
-        run: |
-          set -euo pipefail
-          export PATH="${HOME}/.local/bin:/usr/local/bin:${PATH}"
-          CORRELATION="${{ steps.trigger.outputs.correlation }}"
-          MARKER="[caller:${CORRELATION}]"
-          AUDIT_REPO="${{ inputs.audit_repository }}"
-          RUN_ID=""
-
-          # Prefer sparse polling over `gh run watch` (watch hammers the API every ~3s).
-          find_run() {
-            gh run list -R "${AUDIT_REPO}" \
-              --workflow audit-on-request.yml \
-              --limit 40 \
-              --json databaseId,displayTitle \
-              --jq ".[] | select(.displayTitle | contains(\"${MARKER}\")) | .databaseId" \
-              | head -1
-          }
-
-          for i in $(seq 1 40); do
-            if ! RUN_ID=$(find_run 2> /tmp/sa-find.err); then
-              err=$(cat /tmp/sa-find.err || true)
-              if echo "${err}" | grep -qiE 'rate limit|403|secondary rate'; then
-                echo "::warning::Rate limited while finding audit run; sleeping 90s"
-                sleep 90
-                continue
-              fi
-              echo "${err}" >&2
-              RUN_ID=""
-            fi
-            if [[ -n "${RUN_ID}" ]]; then
-              break
-            fi
-            sleep 15
-          done
-
-          if [[ -z "${RUN_ID}" ]]; then
-            echo "::error::Timed out waiting for security audit run to appear (${MARKER})."
-            exit 1
+              echo
+              echo "This job exits after accept. Branch protection waits on the"
+              echo "\`security-audit\` Check Run posted by the audit service."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
 
-          echo "Polling remote audit run ${RUN_ID}"
-          for i in $(seq 1 120); do
-            if ! STATUS=$(gh run view "${RUN_ID}" -R "${AUDIT_REPO}" \
-              --json status --jq .status 2> /tmp/sa-view.err); then
-              err=$(cat /tmp/sa-view.err || true)
-              if echo "${err}" | grep -qiE 'rate limit|403|secondary rate'; then
-                echo "::warning::Rate limited while polling run ${RUN_ID}; sleeping 90s"
-                sleep 90
-                continue
-              fi
-              echo "::error::Failed to view run ${RUN_ID}:"
-              echo "${err}"
+          if [[ "${HTTP_CODE}" == "409" ]]; then
+            if ! jq -e '.audit_id' /tmp/audit-response.json >/dev/null; then
+              echo "::error::409 response missing audit_id"
               exit 1
             fi
-            if [[ "${STATUS}" == "completed" ]]; then
-              CONCLUSION=$(gh run view "${RUN_ID}" -R "${AUDIT_REPO}" \
-                --json conclusion --jq .conclusion)
-              echo "Remote audit completed: conclusion=${CONCLUSION}"
-              if [[ "${CONCLUSION}" == "success" || "${CONCLUSION}" == "skipped" || "${CONCLUSION}" == "neutral" ]]; then
-                exit 0
-              fi
-              echo "::error::Remote security audit failed (conclusion=${CONCLUSION})."
+            if ! jq -e '.status == "in-flight"' /tmp/audit-response.json >/dev/null; then
+              echo "::error::409 response has unexpected status (expected \"in-flight\")"
               exit 1
             fi
-            sleep 20
-          done
+            CHECK_RUN_URL=$(jq -r '.check_run_url // empty' /tmp/audit-response.json)
+            if [[ -z "${CHECK_RUN_URL}" ]]; then
+              echo "::error::409 response has no check_run_url; branch protection will not receive a Check Run"
+              exit 1
+            fi
+            AUDIT_ID=$(jq -r '.audit_id' /tmp/audit-response.json)
+            echo "audit_id=${AUDIT_ID}" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Security audit already in flight"
+              echo "- audit_id: \`${AUDIT_ID}\`"
+              echo "- check run: ${CHECK_RUN_URL}"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
 
-          echo "::error::Timed out waiting for remote audit run ${RUN_ID} to finish."
+          echo "::error::Audit request failed with HTTP ${HTTP_CODE}"
           exit 1
-
-      - name: Link remote audit run
-        if: always() && steps.gate.outputs.run_audit == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.SECURITY_AUDIT_READ_TOKEN || secrets.PAT_WORKFLOWGITACTION }}
-        run: |
-          set +e
-          export PATH="${HOME}/.local/bin:/usr/local/bin:${PATH}"
-          command -v gh >/dev/null || { echo "gh not on PATH; skipping remote link"; exit 0; }
-          CORRELATION="${{ steps.trigger.outputs.correlation }}"
-          MARKER="[caller:${CORRELATION}]"
-          AUDIT_REPO="${{ inputs.audit_repository }}"
-          RUN_ID=$(gh run list -R "${AUDIT_REPO}" \
-            --workflow audit-on-request.yml \
-            --limit 40 \
-            --json databaseId,displayTitle \
-            --jq ".[] | select(.displayTitle | contains(\"${MARKER}\")) | .databaseId" | head -1)
-          if [[ -n "${RUN_ID}" ]]; then
-            URL=$(gh run view "${RUN_ID}" -R "${AUDIT_REPO}" --json url -q .url)
-            echo "### Remote audit run" >> "$GITHUB_STEP_SUMMARY"
-            echo "[View on security-audit](${URL})" >> "$GITHUB_STEP_SUMMARY"
-          fi
-          exit 0
 
       - name: Record docs-only skip
         if: steps.gate.outputs.run_audit != 'true'
@@ -276,5 +230,5 @@ jobs:
           {
             echo "### Security audit skipped"
             echo "Reason: docs-only PR (changed files are only \`.md\` / \`.mdx\` / \`.rst\` / \`.txt\`)."
-            echo "Full audit still runs on default-branch push, workflow_dispatch, and weekly schedule."
+            echo "Full audit still runs on default-branch push and workflow_dispatch."
           } >> "$GITHUB_STEP_SUMMARY"
