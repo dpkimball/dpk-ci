@@ -33,6 +33,14 @@ on:
         required: false
         type: string
         default: ''
+      worker_image_repository:
+        description: >
+          Optional companion worker image repository (no tag). When set, or when
+          values-qa already has config.workerImage, bump worker.image.tag and
+          config.workerImage to the same image_tag (security-audit dual-image).
+        required: false
+        type: string
+        default: ''
       # --- app-stack (P5) ---
       stack_name:
         description: 'Stack name for PR title (app-stack mode, e.g. foreman)'
@@ -116,6 +124,7 @@ jobs:
           VALUES: ${{ inputs.helm_chart_path }}
           REPO: ${{ inputs.image_repository }}
           TAG: ${{ inputs.image_tag }}
+          WORKER_REPO: ${{ inputs.worker_image_repository }}
         run: |
           set -euo pipefail
           test -f "$VALUES"
@@ -131,6 +140,32 @@ jobs:
           fi
           yq -i '.image.pullPolicy = "Always"' "$VALUES" || true
           echo "✅ Updated $VALUES: repository=${REPO} tag=${TAG} pullPolicy=Always"
+
+          # Companion worker image (security-audit and similar dual-image services).
+          # Prefer explicit worker_image_repository; else keep repo from values and only bump tag/pin.
+          if WIMG=$(yq e '.config.workerImage // ""' "$VALUES"); [[ -n "${WIMG}" && "${WIMG}" != "null" ]]; then
+            WREPO="${WORKER_REPO:-}"
+            if [[ -z "${WREPO}" ]]; then
+              WREPO=$(yq e '.worker.image.repository // ""' "$VALUES")
+            fi
+            if [[ -z "${WREPO}" || "${WREPO}" == "null" ]]; then
+              WREPO="${WIMG%%:*}"
+            fi
+            if [[ -z "${WREPO}" || "${WREPO}" == "null" ]]; then
+              echo "::error ::config.workerImage present but could not resolve worker repository"
+              exit 1
+            fi
+            export WREPO
+            export WORKER_PIN="${WREPO}:${TAG}"
+            if yq e '.worker.image.repository // ""' "$VALUES" | grep -vq '^$\|^null$'; then
+              yq -i '.worker.image.repository = strenv(WREPO)' "$VALUES"
+              yq -i '.worker.image.tag = env(TAG)' "$VALUES"
+              yq -i '.worker.image.pullPolicy = "IfNotPresent"' "$VALUES" || true
+            fi
+            yq -i '.config.workerImage = strenv(WORKER_PIN)' "$VALUES"
+            echo "✅ Updated worker pin: ${WORKER_PIN}"
+          fi
+          git diff -- "$VALUES" || true
 
       - name: Update image tags (app-stack)
         if: inputs.helm_scope == 'app-stack'
