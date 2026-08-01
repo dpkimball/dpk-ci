@@ -37,9 +37,28 @@ concurrency:
   cancel-in-progress: true  # Cancel outdated runs on the same branch only
 
 jobs:
+  # paths: on the workflow still matches when this YAML itself changes (e.g. a
+  # filter fix living on a long-lived PR). Skip real builds unless base-images/**
+  # actually changed, or the run is manual/scheduled.
+  changes:
+    runs-on: self-hosted
+    outputs:
+      bases: ${{ steps.filter.outputs.bases }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            bases:
+              - 'base-images/**'
+
   build-fastapi-base:
-    # Run on PRs, manual dispatch, or schedule
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    needs: changes
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'schedule' ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.bases == 'true')
     runs-on: self-hosted
     permissions:
       contents: read
@@ -114,8 +133,11 @@ jobs:
           # No PyPI build args needed as keepsake-services is excluded
 
   build-dagster-base:
-    # Run on PRs, manual dispatch, or schedule
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    needs: changes
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'schedule' ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.bases == 'true')
     runs-on: self-hosted
     permissions:
       contents: read
@@ -194,8 +216,11 @@ jobs:
           sbom: false
 
   build-frontend-base:
-    # Run on PRs, manual dispatch, or schedule
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    needs: changes
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'schedule' ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.bases == 'true')
     runs-on: self-hosted
     permissions:
       contents: read
