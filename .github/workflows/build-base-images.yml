@@ -18,8 +18,9 @@ on:
       - 'base-images/dagster/uv.lock'
       - 'base-images/frontend/Dockerfile.base'
       - 'base-images/frontend/package.json'
-      # If the workflow library changes, run a PR build to validate image pipelines.
-      - '.github/workflows/*.yml'
+      # Only this workflow file — NOT all of .github/workflows/*.yml.
+      # The broad glob rebuilt fastapi+dagster+frontend bases on every reusable
+      # workflow tweak (e.g. security-audit-dispatch), burning hours on QA runners.
       - '.github/workflows/build-base-images.yml'
   schedule:
     # Rebuild base images weekly to pick up security updates
