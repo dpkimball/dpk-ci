@@ -25,7 +25,7 @@ dependencies = [
     "sentry-sdk[fastapi]>=2.20.0",
     "pyjwt<3.0.0,>=2.13.0",
     "boto3<1.37.3,>=1.10.2",
-    # Note: keepsake-services is NOT included - it's installed in app images
+    # Note: dpk-services is NOT included - it's installed in app images
     "python-json-logger",
     "opentelemetry-distro>=0.45b0",
     "opentelemetry-exporter-otlp-proto-http>=1.24.0",

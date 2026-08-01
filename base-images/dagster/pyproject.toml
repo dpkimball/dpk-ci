@@ -19,7 +19,7 @@ dependencies = [
     "pydantic>=2.0.0",
     "python-dotenv>=1.0.0"
 ]
-# Note: keepsake-services and other private packages are NOT included
+# Note: dpk-services and other private packages are NOT included
 # They are installed in app images that use this base
 
 [tool.uv]

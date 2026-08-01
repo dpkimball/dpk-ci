@@ -3,7 +3,7 @@
 # Does NOT contain application code or private PyPI dependencies
 #
 # Usage: Build and push to GHCR, then use as BASE_IMAGE in FastAPI service Dockerfiles
-#   docker build -f Dockerfile.base -t ghcr.io/dpkimball/keepsake-fastapi:py312-deps-<hash> .
+#   docker build -f Dockerfile.base -t ghcr.io/dpkimball/dpk-fastapi:py312-deps-<hash> .
 
 ARG PYTHON_VERSION=3.12
 FROM python:${PYTHON_VERSION}-slim
