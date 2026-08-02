@@ -85,9 +85,11 @@ jobs:
           is_audit_check() {
             local name="$1"
             local lname
-            lname="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
+            # Normalize spaces/underscores so case patterns need no spaces
+            # (bash case arms cannot contain unquoted spaces).
+            lname="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]' | tr ' _' '--')"
             case "$lname" in
-              *security-audit*|*security audit*|*wait for ci*) return 0 ;;
+              *security-audit*|*wait-for-ci*) return 0 ;;
               *) return 1 ;;
             esac
           }
