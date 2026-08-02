@@ -70,7 +70,7 @@ jobs:
   wait-for-ci:
     name: Wait for CI
     if: github.event_name == 'pull_request'
-    runs-on: ${{ inputs.runner }}
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - name: Wait for non-audit checks to succeed
@@ -85,8 +85,6 @@ jobs:
           is_audit_check() {
             local name="$1"
             local lname
-            # Normalize spaces/underscores so case patterns need no spaces
-            # (bash case arms cannot contain unquoted spaces).
             lname="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]' | tr ' _' '--')"
             case "$lname" in
               *security-audit*|*wait-for-ci*) return 0 ;;
@@ -101,7 +99,7 @@ jobs:
           while (( SECONDS < deadline )); do
             JSON="$(gh api --paginate \
               "repos/${REPO}/commits/${HEAD_SHA}/check-runs" \
-              --jq '[.check_runs[] | {name, status, conclusion}]' 2>/dev/null || echo '[]')"
+              --jq '[.check_runs[] | {name, status, conclusion}]')"
 
             pending=0
             failed=0
@@ -151,7 +149,7 @@ jobs:
               exit 0
             fi
 
-            sleep 15
+            sleep 30
           done
 
           echo "::error::Timed out waiting for CI checks to finish."
