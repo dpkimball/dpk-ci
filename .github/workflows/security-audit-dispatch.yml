@@ -27,6 +27,16 @@ name: Security Audit Dispatch (Reusable)
 # Callers should grant permissions: checks: read (and pull-requests: read for
 # the docs-only gate).
 #
+# Disjoint scheduling (durable — do not put Wait on the product-CI pool):
+#   Wait for CI     → runs-on: ci-wait     (orchestration pool only)
+#   Product CI      → runs-on: product-ci  (consumer CI workflows)
+#   Thin audit HTTP → inputs.runner        (default self-hosted; prefer product-ci
+#                                          or a third QA-LAN pool — must not share
+#                                          capacity with Wait in a way that starves CI)
+#
+# Prefer runner groups + labels where available: labels select workload purpose;
+# runner groups constrain repository access and pool membership.
+#
 # Do NOT implement the scan here. Do NOT workflow_call audit-repository.yml from
 # consumers — that would run on the caller's runners (missing isolation).
 
@@ -48,7 +58,7 @@ on:
         type: string
         default: ""
       runner:
-        description: "Runner label for the thin client job (not the scan)"
+        description: "Runner label for the thin client job only (not Wait for CI)"
         required: false
         type: string
         default: "self-hosted"
@@ -68,7 +78,8 @@ jobs:
   wait-for-ci:
     name: Wait for CI
     if: github.event_name == 'pull_request'
-    runs-on: ${{ inputs.runner }}
+    # Orchestration pool only — must not share eligibility with product CI.
+    runs-on: ci-wait
     timeout-minutes: 90
     steps:
       - name: Wait for non-audit checks to succeed

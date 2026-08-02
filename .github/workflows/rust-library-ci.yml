@@ -8,6 +8,8 @@ name: Rust Library CI (Reusable)
 #   path_dep_repo       - optional first Cargo path-dep repo to co-checkout
 #   path_dep_repo_2     - optional second Cargo path-dep repo to co-checkout
 #   checkout_submodules - set true to init git submodules after main checkout
+#   runner              - self-hosted label (prefer product-ci so Wait for CI
+#                         on ci-wait cannot share this pool — see issue #211)
 
 on:
   workflow_call:
@@ -27,6 +29,11 @@ on:
         required: false
         type: boolean
         default: false
+      runner:
+        description: "Runner label for product CI (prefer product-ci; not ci-wait)"
+        required: false
+        type: string
+        default: "self-hosted"
     secrets:
       PAT_WORKFLOWGITACTION:
         required: false
@@ -34,7 +41,7 @@ on:
 jobs:
   test:
     name: Test
-    runs-on: self-hosted
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

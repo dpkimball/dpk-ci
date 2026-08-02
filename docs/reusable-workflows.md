@@ -394,7 +394,23 @@ Updates Helm values in dpk-infra and opens a PR via `peter-evans/create-pull-req
 
 #### `security-audit-dispatch.yml`
 
-Orchestrates PR/default-branch security audits: docs-only gate → dispatch `audit-on-request.yml` in `dpkimball/security-audit` → sparse-poll wait → link run. The scan runs on isolated `memoryai` runners owned by **security-audit**, not on the caller. Dispatch staggers and retries on GitHub PAT rate limits (many concurrent consumer PRs share one token).
+Orchestrates PR/default-branch security audits via the Security Audit HTTP API
+(`POST /v1/audits`). The scan runs on isolated security-audit workers, not on
+the caller.
+
+**Disjoint runner pools (required):**
+
+| Job | `runs-on` | Pool |
+|-----|-----------|------|
+| Wait for CI | `ci-wait` | Orchestration only — must not be eligible for product CI |
+| Thin audit HTTP client | `inputs.runner` (default `self-hosted`) | Prefer `product-ci` or a third QA-LAN pool |
+| Product CI (consumer workflows) | `product-ci` | Must not be eligible for Wait |
+
+Prefer **runner groups + labels** where available: labels select workload
+purpose; runner groups constrain repository access and pool membership.
+
+Every consumer that calls this workflow must have at least one online runner
+with the `ci-wait` label before Wait can schedule. See dpk-ci#211.
 
 **Consumer:**
 ```yaml
@@ -404,12 +420,13 @@ jobs:
     with:
       repository_name: binder
       classification: high
+      # optional: runner: product-ci
     secrets: inherit
 ```
 
-**Inputs:** `repository_name` (required), `classification` (default `high`), `github_repository` (optional; defaults to caller), `audit_repository`, `runner`
+**Inputs:** `repository_name` (required), `classification` (default `high`), `github_repository` (optional; defaults to caller), `runner` (thin client only; default `self-hosted`)
 
-**Secrets:** `SECURITY_AUDIT_READ_TOKEN` or `PAT_WORKFLOWGITACTION` (via `secrets: inherit`)
+**Secrets:** `SECURITY_AUDIT_API_KEY` (and optional `PAT_WORKFLOWGITACTION`) via `secrets: inherit`
 
 ---
 
