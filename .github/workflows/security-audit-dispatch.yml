@@ -70,10 +70,6 @@ permissions:
   checks: read
   pull-requests: read
 
-permissions:
-  checks: read
-  pull-requests: read
-
 jobs:
   wait-for-ci:
     name: Wait for CI
