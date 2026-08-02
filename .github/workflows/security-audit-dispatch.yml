@@ -70,7 +70,7 @@ jobs:
   wait-for-ci:
     name: Wait for CI
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 90
     steps:
       - name: Wait for non-audit checks to succeed
