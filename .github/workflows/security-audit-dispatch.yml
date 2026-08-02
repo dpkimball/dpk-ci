@@ -22,6 +22,11 @@ name: Security Audit Dispatch (Reusable)
 #   vars.SECURITY_AUDIT_API_URL   (e.g. https://security-audit.internal.memoryai)
 #   secrets.SECURITY_AUDIT_API_KEY
 #
+# PR audits wait until non-security-audit checks for the head SHA have passed
+# (or been skipped). Failed CI cancels the audit so runners are not wasted.
+# Callers should grant permissions: checks: read (and pull-requests: read for
+# the docs-only gate).
+#
 # Do NOT implement the scan here. Do NOT workflow_call audit-repository.yml from
 # consumers — that would run on the caller's runners (missing isolation).
 
@@ -55,14 +60,103 @@ on:
     secrets:
       SECURITY_AUDIT_API_KEY:
         required: false
-      # Legacy secrets kept optional so existing consumers keep compiling.
-      SECURITY_AUDIT_READ_TOKEN:
-        required: false
       PAT_WORKFLOWGITACTION:
         required: false
 
+
 jobs:
+  wait-for-ci:
+    name: Wait for CI
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 90
+    steps:
+      - name: Wait for non-audit checks to succeed
+        env:
+          GH_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          export PATH="${HOME}/.local/bin:${PATH}"
+
+          is_audit_check() {
+            local name="$1"
+            local lname
+            lname="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]' | tr ' _' '--')"
+            case "$lname" in
+              *security-audit*|*wait-for-ci*) return 0 ;;
+              *) return 1 ;;
+            esac
+          }
+
+          echo "Waiting for CI on ${REPO}@${HEAD_SHA} (excluding security-audit / wait-for-ci)"
+          deadline=$((SECONDS + 5400))
+          saw_relevant=0
+
+          while (( SECONDS < deadline )); do
+            JSON="$(gh api --paginate \
+              "repos/${REPO}/commits/${HEAD_SHA}/check-runs" \
+              --jq '[.check_runs[] | {name, status, conclusion}]')"
+
+            pending=0
+            failed=0
+            relevant=0
+            while IFS=$'\t' read -r name status conclusion; do
+              [[ -z "${name}" ]] && continue
+              if is_audit_check "$name"; then
+                continue
+              fi
+              relevant=1
+              saw_relevant=1
+              st="$(printf '%s' "$status" | tr '[:upper:]' '[:lower:]')"
+              conc="$(printf '%s' "${conclusion:-}" | tr '[:upper:]' '[:lower:]')"
+              case "$st" in
+                queued|in_progress|waiting|requested|pending)
+                  pending=1
+                  echo "pending: ${name} (${st})"
+                  ;;
+                completed)
+                  case "$conc" in
+                    success|skipped|neutral) ;;
+                    *)
+                      echo "::error::CI check failed: ${name} conclusion=${conc}"
+                      failed=1
+                      ;;
+                  esac
+                  ;;
+              esac
+            done < <(printf '%s\n' "$JSON" | jq -r '.[] | [.name, .status, (.conclusion // "")] | @tsv')
+
+            if (( failed )); then
+              exit 1
+            fi
+
+            if (( relevant == 0 )); then
+              if (( saw_relevant == 0 )) && (( SECONDS < 120 )); then
+                echo "No non-audit checks yet; waiting for CI to start..."
+                sleep 10
+                continue
+              fi
+              echo "No non-audit checks for this SHA (path filters may have skipped CI); proceeding."
+              exit 0
+            fi
+
+            if (( pending == 0 )); then
+              echo "All non-audit checks completed successfully."
+              exit 0
+            fi
+
+            sleep 30
+          done
+
+          echo "::error::Timed out waiting for CI checks to finish."
+          exit 1
+
   security-audit:
+    name: security-audit
+    needs: [wait-for-ci]
+    if: always() && (github.event_name != 'pull_request' || needs.wait-for-ci.result == 'success')
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
 
@@ -144,15 +238,15 @@ jobs:
           set -euo pipefail
           export PATH="${HOME}/.local/bin:${PATH}"
 
-          if [[ -z "${AUDIT_API_URL:-}" ]]; then
-            echo "::error::SECURITY_AUDIT_API_URL is not set (org/repo variable) and api_url input is empty."
-            exit 1
-          fi
           if [[ -z "${AUDIT_API_KEY:-}" ]]; then
             echo "::error::SECURITY_AUDIT_API_KEY secret is missing."
             exit 1
           fi
 
+          if [[ -z "${AUDIT_API_URL:-}" ]]; then
+            echo "::error::SECURITY_AUDIT_API_URL is not set (org/repo variable) and api_url input is empty."
+            exit 1
+          fi
           # Prefer Check Run path when a GitHub App is wired. Fall back to poll
           # mode when the API returns 502 (PAT cannot create Check Runs).
           REQUEST_AUDIT() {
