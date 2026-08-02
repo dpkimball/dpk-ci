@@ -60,9 +60,6 @@ on:
     secrets:
       SECURITY_AUDIT_API_KEY:
         required: false
-      # Legacy secrets kept optional so existing consumers keep compiling.
-      SECURITY_AUDIT_READ_TOKEN:
-        required: false
       PAT_WORKFLOWGITACTION:
         required: false
 
@@ -76,7 +73,7 @@ jobs:
     steps:
       - name: Wait for non-audit checks to succeed
         env:
-          GH_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION || secrets.SECURITY_AUDIT_READ_TOKEN || github.token }}
+          GH_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           REPO: ${{ github.repository }}
         run: |
