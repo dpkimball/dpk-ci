@@ -66,9 +66,6 @@ on:
       PAT_WORKFLOWGITACTION:
         required: false
 
-permissions:
-  checks: read
-  pull-requests: read
 
 jobs:
   wait-for-ci:
@@ -79,7 +76,7 @@ jobs:
     steps:
       - name: Wait for non-audit checks to succeed
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION || secrets.SECURITY_AUDIT_READ_TOKEN || github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           REPO: ${{ github.repository }}
         run: |
