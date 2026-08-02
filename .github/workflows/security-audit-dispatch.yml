@@ -20,6 +20,7 @@ name: Security Audit Dispatch (Reusable)
 #
 # Required for the HTTP path:
 #   vars.SECURITY_AUDIT_API_URL   (e.g. https://security-audit.internal.memoryai)
+#   secrets.SECURITY_AUDIT_API_KEY
 #
 # PR audits wait until non-security-audit checks for the head SHA have passed
 # (or been skipped). Failed CI cancels the audit so runners are not wasted.
@@ -57,6 +58,8 @@ on:
         type: string
         default: ""
     secrets:
+      SECURITY_AUDIT_API_KEY:
+        required: false
       PAT_WORKFLOWGITACTION:
         required: false
 
@@ -230,9 +233,15 @@ jobs:
         id: request
         env:
           AUDIT_API_URL: ${{ inputs.api_url || vars.SECURITY_AUDIT_API_URL }}
+          AUDIT_API_KEY: ${{ secrets.SECURITY_AUDIT_API_KEY }}
         run: |
           set -euo pipefail
           export PATH="${HOME}/.local/bin:${PATH}"
+
+          if [[ -z "${AUDIT_API_KEY:-}" ]]; then
+            echo "::error::SECURITY_AUDIT_API_KEY secret is missing."
+            exit 1
+          fi
 
           if [[ -z "${AUDIT_API_URL:-}" ]]; then
             echo "::error::SECURITY_AUDIT_API_URL is not set (org/repo variable) and api_url input is empty."
@@ -260,6 +269,7 @@ jobs:
             echo "POST ${AUDIT_API_URL%/}/v1/audits for ${{ inputs.repository_name }} (${{ inputs.classification }}) report_check=${report_check}"
             HTTP_CODE=$(curl -sS -w "%{http_code}" -o /tmp/audit-response.json \
               -X POST "${AUDIT_API_URL%/}/v1/audits" \
+              -H "Authorization: Bearer ${AUDIT_API_KEY}" \
               -H "Content-Type: application/json" \
               -d @/tmp/audit-request.json)
             echo "HTTP ${HTTP_CODE}"
@@ -273,6 +283,7 @@ jobs:
             echo "Polling ${AUDIT_API_URL%/}/v1/audits/${audit_id} (timeout 30m)"
             while (( SECONDS < deadline )); do
               HTTP_CODE=$(curl -sS -w "%{http_code}" -o /tmp/audit-status.json \
+                -H "Authorization: Bearer ${AUDIT_API_KEY}" \
                 "${AUDIT_API_URL%/}/v1/audits/${audit_id}" || echo "000")
               if [[ "${HTTP_CODE}" != "200" ]]; then
                 echo "status HTTP ${HTTP_CODE}; retrying..."
