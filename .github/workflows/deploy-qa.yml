@@ -164,7 +164,7 @@ jobs:
             uv venv
           fi
           UV_INDEX_URL="${UV_EXTRA_INDEX_URL:-https://pypi.org/simple}" uv pip install setuptools || true
-          uv sync --dev --extra develop --index-url "${UV_INDEX_URL}" --extra-index-url "${UV_EXTRA_INDEX_URL}"
+          uv sync --dev --extra develop --index-url "${UV_INDEX_URL}" --extra-index-url "${UV_EXTRA_INDEX_URL}" --index-strategy "${UV_INDEX_STRATEGY:-unsafe-best-match}"
 
       - name: Setup test dependencies (delegate to repo)
         if: ${{ inputs.setup_test_dependencies_action != '' && inputs.setup_test_dependencies_action != null }}
