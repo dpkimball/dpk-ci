@@ -77,7 +77,9 @@ on:
 jobs:
   wait-for-ci:
     name: Wait for CI
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
+    # Dependabot PRs use a read-only token that cannot call check-runs API (HTTP 403).
+    # Dependabot PRs go straight to the audit — no product CI to wait for.
     # Orchestration pool only — must not share eligibility with product CI.
     runs-on: ci-wait
     timeout-minutes: 90
@@ -167,7 +169,7 @@ jobs:
   security-audit:
     name: security-audit
     needs: [wait-for-ci]
-    if: always() && (github.event_name != 'pull_request' || needs.wait-for-ci.result == 'success')
+    if: always() && (github.event_name != 'pull_request' || needs.wait-for-ci.result == 'success' || needs.wait-for-ci.result == 'skipped')
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
 
