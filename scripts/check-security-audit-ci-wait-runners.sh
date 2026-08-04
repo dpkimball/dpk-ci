@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# Fail if any known Security Audit consumer lacks an online ci-wait runner.
+# Fail if any in-scope Security Audit consumer is not fully ALIGNED.
 # Usage: ./scripts/check-security-audit-ci-wait-runners.sh
-# Requires: gh auth with actions:read on each repo.
+# Requires: gh auth with actions:read (and contents:read for workflow) on each repo.
+#
+# ALIGNED (see codev/specs/security-audit-consumer-alignment.md):
+#   - Online runner with product-ci
+#   - Online dedicated ci-wait runner (has ci-wait, does NOT have product-ci)
+#   - Thin security-audit.yml calling security-audit-dispatch with runner: product-ci
 set -euo pipefail
 
-# Keep in sync with docs/security-audit-runner-pools.md (pilots + ci-wait list).
+# Keep in sync with codev/specs/security-audit-consumer-alignment.md inventory.
 REPOS=(
   bindb
   dpk-sdk
@@ -20,6 +25,7 @@ REPOS=(
   workspace-host
   text-decipher
   image-decipher
+  video-decipher
   audio_ai
   video_ai
   text_ai
@@ -29,37 +35,81 @@ REPOS=(
   dpk2-grpc
   dpk-infra
   dpk-client
+  dpk-workspace
+  resume-pipeline
+  pdp
+  dpk-agent
 )
 
-missing=0
-ok=0
+aligned=0
+needs_work=0
 skipped=0
 
-for repo in "${REPOS[@]}"; do
+check_repo() {
+  local repo="$1"
+  local json gaps hit_pci hit_cw_dedicated wf content
+
+  gaps=()
   json="$(gh api "repos/dpkimball/${repo}/actions/runners" 2>/dev/null || true)"
   if [[ -z "${json}" ]]; then
-    echo "SKIP  ${repo} (cannot list runners — permissions or missing repo)"
+    echo "SKIP  ${repo} (cannot list runners)"
     skipped=$((skipped + 1))
-    continue
+    return
   fi
-  hit="$(printf '%s' "${json}" | jq -r '
+
+  hit_pci="$(printf '%s' "${json}" | jq -r '
+    [.runners[]
+      | select(.status == "online")
+      | select(any(.labels[]; .name == "product-ci"))
+      | .name] | first // empty
+  ')"
+  hit_cw_dedicated="$(printf '%s' "${json}" | jq -r '
     [.runners[]
       | select(.status == "online")
       | select(any(.labels[]; .name == "ci-wait"))
+      | select(all(.labels[]; .name != "product-ci"))
       | .name] | first // empty
   ')"
-  if [[ -z "${hit}" ]]; then
-    echo "MISSING ci-wait online runner: ${repo}"
-    missing=$((missing + 1))
-  else
-    echo "OK     ${repo} (${hit})"
-    ok=$((ok + 1))
+
+  if [[ -z "${hit_pci}" ]]; then
+    gaps+=("missing-product-ci-runner")
   fi
+  if [[ -z "${hit_cw_dedicated}" ]]; then
+    gaps+=("missing-dedicated-ci-wait-runner")
+  fi
+
+  wf="$(gh api "repos/dpkimball/${repo}/contents/.github/workflows/security-audit.yml" 2>/dev/null || true)"
+  if [[ -z "${wf}" ]]; then
+    gaps+=("missing-security-audit-workflow")
+  else
+    content="$(printf '%s' "${wf}" | jq -r '.content' | base64 -d 2>/dev/null || true)"
+    if ! printf '%s' "${content}" | grep -q 'security-audit-dispatch'; then
+      gaps+=("workflow-not-thin-dispatch")
+    fi
+    if printf '%s' "${content}" | grep -qE 'name:[[:space:]]*Wait for CI'; then
+      gaps+=("stale-inline-wait")
+    fi
+    if ! printf '%s' "${content}" | grep -qE 'runner:[[:space:]]*product-ci'; then
+      gaps+=("workflow-missing-runner-product-ci")
+    fi
+  fi
+
+  if ((${#gaps[@]} == 0)); then
+    echo "ALIGNED  ${repo} (product-ci=${hit_pci} ci-wait=${hit_cw_dedicated})"
+    aligned=$((aligned + 1))
+  else
+    echo "NEEDS_WORK  ${repo}: ${gaps[*]}"
+    needs_work=$((needs_work + 1))
+  fi
+}
+
+for repo in "${REPOS[@]}"; do
+  check_repo "${repo}"
 done
 
 echo
-echo "ok=${ok} missing=${missing} skipped=${skipped}"
-if (( missing > 0 )); then
-  echo "Fix: register ~/CICD/<repo>-2 as memoryai-2 with --labels ci-wait (see docs/security-audit-runner-pools.md)." >&2
+echo "aligned=${aligned} needs_work=${needs_work} skipped=${skipped}"
+if (( needs_work > 0 || skipped > 0 )); then
+  echo "Fix: see codev/specs/security-audit-consumer-alignment.md (Phase 1 runners, Phase 2 workflows)." >&2
   exit 1
 fi

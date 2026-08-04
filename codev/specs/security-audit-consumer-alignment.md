@@ -8,9 +8,10 @@ github_issue: https://github.com/dpkimball/dpk-ci/issues/218
 related:
   - https://github.com/dpkimball/dpk-ci/issues/211
   - https://github.com/dpkimball/dpk-ci/issues/216
+  - https://github.com/dpkimball/dpk-build/issues/51
   - docs/security-audit-runner-pools.md
   - docs/reusable-workflows.md
-  - ../security-audit/workflows/templates/security-audit-pr.yml
+  - ../../security-audit/workflows/templates/security-audit-pr.yml
 ---
 
 # Security Audit consumer fleet alignment

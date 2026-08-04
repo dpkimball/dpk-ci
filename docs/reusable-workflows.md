@@ -403,7 +403,7 @@ the caller.
 | Job | `runs-on` | Pool |
 |-----|-----------|------|
 | Wait for CI | `ci-wait` | Orchestration only — must not be eligible for product CI |
-| Thin audit HTTP client | `inputs.runner` (default `self-hosted`) | Prefer `product-ci` or a third QA-LAN pool |
+| Thin audit HTTP client | `inputs.runner` (default `product-ci`) | Must not share eligibility with Wait (`ci-wait`) |
 | Product CI (consumer workflows) | `product-ci` | Must not be eligible for Wait |
 
 Prefer **runner groups + labels** where available: labels select workload
@@ -424,7 +424,9 @@ jobs:
     secrets: inherit
 ```
 
-**Inputs:** `repository_name` (required), `classification` (default `high`), `github_repository` (optional; defaults to caller), `runner` (thin client only; default `self-hosted`)
+**Inputs:** `repository_name` (required), `classification` (default `high`), `github_repository` (optional; defaults to caller), `runner` (thin client only; default `product-ci`)
+
+Fleet ALIGNED pattern: `codev/specs/security-audit-consumer-alignment.md` (#218).
 
 **Secrets:** `SECURITY_AUDIT_API_KEY` (and optional `PAT_WORKFLOWGITACTION`) via `secrets: inherit`
 
