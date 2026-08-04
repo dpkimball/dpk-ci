@@ -44,13 +44,20 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     steps:
+      # Always pass PAT so private sibling submodules (e.g. dpk-client) authenticate.
+      # Bare `git submodule update` after unauthenticated checkout fails with
+      # "could not read Username for 'https://github.com'" (dpk-ci#219).
       - uses: actions/checkout@v4
+        if: ${{ inputs.checkout_submodules }}
         with:
           path: ${{ inputs.project_name }}
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+          submodules: recursive
 
-      - if: inputs.checkout_submodules
-        run: git submodule update --init --recursive
-        working-directory: ${{ inputs.project_name }}
+      - uses: actions/checkout@v4
+        if: ${{ !inputs.checkout_submodules }}
+        with:
+          path: ${{ inputs.project_name }}
 
       - if: inputs.path_dep_repo != ''
         uses: actions/checkout@v4
