@@ -14,7 +14,8 @@ on:
 jobs:
   test:
     name: Test
-    runs-on: self-hosted
+    # Disjoint from Security Audit Wait (ci-wait) — dpk-ci#218 / #211
+    runs-on: product-ci
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -57,7 +58,8 @@ jobs:
 
   boundary-check:
     name: Boundary Check
-    runs-on: self-hosted
+    # Disjoint from Security Audit Wait (ci-wait) — dpk-ci#218 / #211
+    runs-on: product-ci
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
