@@ -1,29 +1,18 @@
 name: Build and Push Base Images
 
-# This workflow builds and pushes base images (dependencies only, no code)
-# Base images are rebuilt only when dependency files change (pyproject.toml, package.json)
-# This significantly speeds up regular builds since dependencies don't change often
+# Builds and pushes base images (dependencies only, no app code).
 #
-# Trigger manually or on dependency file changes
+# Branch protection on master requires check contexts:
+#   build-fastapi-base, build-dagster-base, build-frontend-base
+# Those job IDs must run on every PR (even docs/workflow-only) or the PR stays
+# BLOCKED forever. Real Docker rebuilds still only happen when base-images/**
+# changed, or on workflow_dispatch / schedule.
 
 on:
   workflow_dispatch:
   pull_request:
     types: [opened, synchronize, reopened]
-    paths:
-      - 'base-images/fastapi/Dockerfile.base'
-      - 'base-images/fastapi/pyproject.toml'
-      - 'base-images/dagster/Dockerfile.base'
-      - 'base-images/dagster/pyproject.toml'
-      - 'base-images/dagster/uv.lock'
-      - 'base-images/frontend/Dockerfile.base'
-      - 'base-images/frontend/package.json'
-      # Only this workflow file — NOT all of .github/workflows/*.yml.
-      # The broad glob rebuilt fastapi+dagster+frontend bases on every reusable
-      # workflow tweak (e.g. security-audit-dispatch), burning hours on QA runners.
-      - '.github/workflows/build-base-images.yml'
   schedule:
-    # Rebuild base images weekly to pick up security updates
     - cron: '0 0 * * 0'
 
 env:
@@ -34,19 +23,17 @@ env:
 
 concurrency:
   group: build-base-images-${{ github.ref }}
-  cancel-in-progress: true  # Cancel outdated runs on the same branch only
+  cancel-in-progress: true
 
 jobs:
-  # paths: on the workflow still matches when this YAML itself changes (e.g. a
-  # filter fix living on a long-lived PR). Skip real builds unless base-images/**
-  # actually changed, or the run is manual/scheduled.
   changes:
-    runs-on: self-hosted
+    runs-on: product-ci
     permissions:
       contents: read
       pull-requests: read
     outputs:
       bases: ${{ steps.filter.outputs.bases }}
+      rebuild: ${{ steps.gate.outputs.rebuild }}
     steps:
       - uses: actions/checkout@v5
       - uses: dorny/paths-filter@v3
@@ -55,33 +42,44 @@ jobs:
           filters: |
             bases:
               - 'base-images/**'
+      - name: Decide rebuild
+        id: gate
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" || "${{ github.event_name }}" == "schedule" ]]; then
+            echo "rebuild=true" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ steps.filter.outputs.bases }}" == "true" ]]; then
+            echo "rebuild=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "rebuild=false" >> "$GITHUB_OUTPUT"
+          fi
 
   build-fastapi-base:
     needs: changes
-    if: |
-      github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'schedule' ||
-      (github.event_name == 'pull_request' && needs.changes.outputs.bases == 'true')
-    runs-on: self-hosted
+    runs-on: product-ci
     permissions:
       contents: read
       packages: write
       id-token: write
     steps:
+      - name: No-op when rebuild not required
+        if: needs.changes.outputs.rebuild != 'true'
+        run: echo "No base-images/** changes; build-fastapi-base required check succeeded without rebuild."
+
       - name: Checkout dpk-ci repo
+        if: needs.changes.outputs.rebuild == 'true'
         uses: actions/checkout@v5
         with:
           token: ${{ secrets.PAT_WORKFLOWGITACTION }}
 
       - name: Verify pyproject.toml exists
+        if: needs.changes.outputs.rebuild == 'true'
         run: |
           if [ ! -f base-images/fastapi/pyproject.toml ]; then
             echo "❌ base-images/fastapi/pyproject.toml not found"
             exit 1
           fi
           echo "✅ Using base pyproject.toml from repository"
-          echo "Verifying keepsake-services is not included in dependencies:"
-          # Check only in dependencies section, excluding comments
           if grep -E "^\s*[\"']keepsake-services" base-images/fastapi/pyproject.toml; then
             echo "⚠️  Warning: keepsake-services found in dependencies"
             exit 1
@@ -90,9 +88,11 @@ jobs:
           fi
 
       - name: Set up Buildx
+        if: needs.changes.outputs.rebuild == 'true'
         uses: docker/setup-buildx-action@v3
 
       - name: Login to GHCR
+        if: needs.changes.outputs.rebuild == 'true'
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
@@ -100,13 +100,15 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Calculate dependency hash
+        if: needs.changes.outputs.rebuild == 'true'
         id: version_tags
         run: |
           HASH=$(cat base-images/fastapi/pyproject.toml base-images/fastapi/Dockerfile.base | sha256sum | cut -c1-12)
-          echo "hash=$HASH" >> $GITHUB_OUTPUT
+          echo "hash=$HASH" >> "$GITHUB_OUTPUT"
           echo "✅ FastAPI base deps hash: $HASH"
 
       - name: Extract metadata for tags
+        if: needs.changes.outputs.rebuild == 'true'
         id: meta
         uses: docker/metadata-action@v5
         with:
@@ -120,6 +122,7 @@ jobs:
             type=raw,value=pr-${{ github.event.pull_request.number }}-${{ github.sha }},enable=${{ github.event_name == 'pull_request' }}
 
       - name: Build and push FastAPI base image
+        if: needs.changes.outputs.rebuild == 'true'
         uses: docker/build-push-action@v6
         with:
           context: ./base-images/fastapi
@@ -133,33 +136,32 @@ jobs:
           cache-to: type=gha,mode=max,ignore-error=true
           provenance: false
           sbom: false
-          # No PyPI build args needed as keepsake-services is excluded
 
   build-dagster-base:
     needs: changes
-    if: |
-      github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'schedule' ||
-      (github.event_name == 'pull_request' && needs.changes.outputs.bases == 'true')
-    runs-on: self-hosted
+    runs-on: product-ci
     permissions:
       contents: read
       packages: write
       id-token: write
     steps:
+      - name: No-op when rebuild not required
+        if: needs.changes.outputs.rebuild != 'true'
+        run: echo "No base-images/** changes; build-dagster-base required check succeeded without rebuild."
+
       - name: Checkout dpk-ci repo
+        if: needs.changes.outputs.rebuild == 'true'
         uses: actions/checkout@v5
         with:
           token: ${{ secrets.PAT_WORKFLOWGITACTION }}
 
       - name: Verify pyproject.toml exists
+        if: needs.changes.outputs.rebuild == 'true'
         run: |
           if [ ! -f base-images/dagster/pyproject.toml ]; then
             echo "❌ base-images/dagster/pyproject.toml not found"
             exit 1
           fi
-          echo "✅ Using base pyproject.toml from repository"
-          echo "Verifying dagster-k8s is included in dependencies:"
           if grep -E "^\s*[\"']dagster-k8s" base-images/dagster/pyproject.toml; then
             echo "✅ dagster-k8s found in dependencies"
           else
@@ -168,9 +170,11 @@ jobs:
           fi
 
       - name: Set up Buildx
+        if: needs.changes.outputs.rebuild == 'true'
         uses: docker/setup-buildx-action@v3
 
       - name: Login to GHCR
+        if: needs.changes.outputs.rebuild == 'true'
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
@@ -178,23 +182,20 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Calculate dependency hash and date
+        if: needs.changes.outputs.rebuild == 'true'
         id: version_tags
         run: |
-          # Calculate hash of dependency files to create version tag
           if [ -f base-images/dagster/pyproject.toml ]; then
             HASH=$(sha256sum base-images/dagster/pyproject.toml | cut -d' ' -f1 | cut -c1-12)
-            echo "hash=$HASH" >> $GITHUB_OUTPUT
-            echo "✅ Dependency hash: $HASH"
+            echo "hash=$HASH" >> "$GITHUB_OUTPUT"
           else
-            echo "⚠️  pyproject.toml not found, using SHA"
-            echo "hash=${{ github.sha }}" >> $GITHUB_OUTPUT
+            echo "hash=${{ github.sha }}" >> "$GITHUB_OUTPUT"
           fi
-          # Calculate date-based tag
           DATE_TAG=$(date +%Y%m%d)
-          echo "date_tag=$DATE_TAG" >> $GITHUB_OUTPUT
-          echo "✅ Date tag: $DATE_TAG"
+          echo "date_tag=$DATE_TAG" >> "$GITHUB_OUTPUT"
 
       - name: Extract metadata for tags
+        if: needs.changes.outputs.rebuild == 'true'
         id: meta
         uses: docker/metadata-action@v5
         with:
@@ -206,6 +207,7 @@ jobs:
             type=raw,value=pr-${{ github.event.pull_request.number }}-${{ github.sha }},enable=${{ github.event_name == 'pull_request' }}
 
       - name: Build and push Dagster base image
+        if: needs.changes.outputs.rebuild == 'true'
         uses: docker/build-push-action@v6
         with:
           context: ./base-images/dagster
@@ -220,21 +222,23 @@ jobs:
 
   build-frontend-base:
     needs: changes
-    if: |
-      github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'schedule' ||
-      (github.event_name == 'pull_request' && needs.changes.outputs.bases == 'true')
-    runs-on: self-hosted
+    runs-on: product-ci
     permissions:
       contents: read
       packages: write
     steps:
+      - name: No-op when rebuild not required
+        if: needs.changes.outputs.rebuild != 'true'
+        run: echo "No base-images/** changes; build-frontend-base required check succeeded without rebuild."
+
       - name: Checkout dpk-ci repo
+        if: needs.changes.outputs.rebuild == 'true'
         uses: actions/checkout@v5
         with:
           token: ${{ secrets.PAT_WORKFLOWGITACTION }}
 
       - name: Checkout keepsake repo (for dependency files)
+        if: needs.changes.outputs.rebuild == 'true'
         uses: actions/checkout@v5
         with:
           repository: ${{ github.repository_owner }}/keepsake
@@ -242,9 +246,11 @@ jobs:
           token: ${{ secrets.PAT_WORKFLOWGITACTION }}
 
       - name: Set up Buildx
+        if: needs.changes.outputs.rebuild == 'true'
         uses: docker/setup-buildx-action@v3
 
       - name: Login to GHCR
+        if: needs.changes.outputs.rebuild == 'true'
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
@@ -252,11 +258,13 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Copy dependency files for frontend
+        if: needs.changes.outputs.rebuild == 'true'
         run: |
           cp keepsake/frontend/package.json base-images/frontend/
           cp keepsake/frontend/package-lock.json base-images/frontend/ 2>/dev/null || true
 
       - name: Extract metadata for tags
+        if: needs.changes.outputs.rebuild == 'true'
         id: meta
         uses: docker/metadata-action@v5
         with:
@@ -266,6 +274,7 @@ jobs:
             type=raw,value=pr-${{ github.event.pull_request.number }}-${{ github.sha }},enable=${{ github.event_name == 'pull_request' }}
 
       - name: Build and push frontend base image
+        if: needs.changes.outputs.rebuild == 'true'
         uses: docker/build-push-action@v6
         with:
           context: ./base-images/frontend
