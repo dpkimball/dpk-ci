@@ -1,35 +1,48 @@
-# Consumer inventory: Security Audit Wait vs product-CI pools (dpk-ci#211)
+# Consumer inventory: Security Audit Wait vs product-CI pools (dpk-ci#211 / #218)
 
-## Done (pilot — disjoint labels)
+Canonical pattern (ALIGNED): see `codev/specs/security-audit-consumer-alignment.md`.
+
+## Done (disjoint labels — ALIGNED pilots)
 
 | Repo | product-ci runners | ci-wait runners |
 |------|--------------------|-----------------|
 | bindb | memoryai | memoryai-2 |
 | dpk-sdk | memoryai | memoryai-2 |
+| dpk-build | memoryai | memoryai-2 |
 
-Pilot product CI workflows use `runs-on: product-ci` (or reusable inputs set to `product-ci`).
+Product CI workflows use `runs-on: product-ci`. Thin audit HTTP client passes
+`runner: product-ci` (template + dispatch input default).
 
-## ci-wait label present (not yet product-ci isolated)
+## NEEDS_WORK (not yet ALIGNED)
 
-These have ≥1 online runner with `ci-wait` so Wait can schedule after
-`security-audit-dispatch` requires `runs-on: ci-wait`. On **single-runner**
-repos that label sits on the same machine as product CI (`self-hosted`) —
-**shared eligible pool remains** until a second runner + `product-ci`
-workflow migration.
+Thin dispatch present but missing dedicated `ci-wait` and/or `runner: product-ci`
+in the consumer workflow (and/or still sharing one runner for both labels).
+Tracked by fleet epic #218.
 
-Follow-up per repo: add/keep a dedicated `ci-wait` runner **without**
-`product-ci`; label product runners `product-ci`; change CI `runs-on` to
-`product-ci`.
+- dpk-ci, binders, deciphers, `*_ai`, foreman, dpk2*, dpk-infra, dpk-client,
+  dpk-workspace, pdp, resume-pipeline, dpk-agent, …
 
-- dpk-ci
-- binder, apple-health-binder, garmin-binder, weather-binder, memory-binder, story-binder
-- app-registry, workspace-host
-- text-decipher, image-decipher
-- audio_ai, video_ai, text_ai, image_ai
-- foreman (has memoryai-2/3 — migrate labels next)
-- keepsake, dpk2, dpk2-grpc, dpk-infra, dpk-client, dpk-workspace
+## Preflight (full ALIGNED)
+
+```bash
+./scripts/check-security-audit-ci-wait-runners.sh
+```
+
+Fails unless each in-scope repo has:
+
+1. Online `product-ci` runner
+2. Online **dedicated** `ci-wait` runner (`ci-wait` without `product-ci`)
+3. Thin `security-audit.yml` with `runner: product-ci` (no inline Wait)
+
+```bash
+gh api "repos/dpkimball/<repo>/actions/runners" \
+  --jq '.runners[] | "\(.name)\t\(.status)\t\(.labels|map(.name)|join(","))"'
+```
+
+QA layout: `~/CICD/<repo>` = product (`memoryai`, `product-ci`);
+`~/CICD/<repo>-2` = Wait (`memoryai-2`, `ci-wait` only).
+Install: `~/CICD/install-<repo>-runner-services.sh` (both dirs).
 
 ## Acceptance for fleet completion
 
-See dpk-ci#211 acceptance criteria (concurrent Waits, disjoint eligibility,
-reboot persistence).
+See #218 and #211. Do not close #218 until in-scope consumers are ALIGNED.

@@ -26,6 +26,7 @@ concurrency:
 permissions:
   contents: read
   pull-requests: read
+  checks: read
 
 jobs:
   security-audit:
@@ -35,4 +36,5 @@ jobs:
       repository_name: dpk-ci
       github_repository: dpkimball/dpk-ci
       classification: high
+      runner: product-ci
     secrets: inherit

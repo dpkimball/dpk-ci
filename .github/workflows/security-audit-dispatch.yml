@@ -58,10 +58,10 @@ on:
         type: string
         default: ""
       runner:
-        description: "Runner label for the thin client job only (not Wait for CI)"
+        description: "Runner label for the thin client job only (not Wait for CI); prefer product-ci"
         required: false
         type: string
-        default: "self-hosted"
+        default: "product-ci"
       api_url:
         description: "Override API base URL; defaults to vars.SECURITY_AUDIT_API_URL"
         required: false
