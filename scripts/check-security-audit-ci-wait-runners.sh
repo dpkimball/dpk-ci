@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Fail if any in-scope Security Audit consumer is not fully ALIGNED.
 # Usage: ./scripts/check-security-audit-ci-wait-runners.sh
-# Requires: gh auth with actions:read (and contents:read for workflow) on each repo.
+# Requires: gh auth that can list self-hosted runners (repo admin / actions:read
+# sufficient for the runners API) and contents:read for workflow files on each repo.
+# Non-admin tokens often get HTTP 404 JSON without a `.runners` key — that is SKIP
+# (and the script exits non-zero), not a jq crash.
 #
 # ALIGNED (see codev/specs/security-audit-consumer-alignment.md):
 #   - Online runner with product-ci
@@ -50,9 +53,10 @@ check_repo() {
   local json gaps hit_pci hit_cw_dedicated wf content
 
   gaps=()
+  # Capture body even on non-2xx (e.g. 404 Not Found when token lacks admin).
   json="$(gh api "repos/dpkimball/${repo}/actions/runners" 2>/dev/null || true)"
-  if [[ -z "${json}" ]]; then
-    echo "SKIP  ${repo} (cannot list runners)"
+  if [[ -z "${json}" ]] || ! printf '%s' "${json}" | jq -e 'has("runners")' >/dev/null 2>&1; then
+    echo "SKIP  ${repo} (cannot list runners — need actions:read/admin on repo)"
     skipped=$((skipped + 1))
     return
   fi
