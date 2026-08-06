@@ -9,6 +9,7 @@
         }
       ]
     },
+    "ci_checks": [],
     "decision_baseline": {
       "acceptance_criteria": [
         {
@@ -75,6 +76,13 @@
       "schema_version": 1,
       "tier": "trivial"
     },
+    "pr": {
+      "body": "## Summary\n- Decision Integrity: filed #216 ACs were already shipped on master via #217; this PR verifies and records delivery evidence\n- Harden `scripts/check-security-audit-ci-wait-runners.sh` so non-admin 404 JSON becomes SKIP (exit 1) instead of a jq crash\n- Clarify auth requirements + #216 cross-link in `docs/security-audit-runner-pools.md`\n\n## Links\n- Issue: #216\n- Spec: docs/issues/216/spec.md\n- Plan: n/a (trivial)\n- Validation: docs/issues/216/validation.md\n- Adversarial: docs/issues/216/adversarial-spec-review.md\n- Decision baseline: docs/issues/216/decision-baseline.md\n\nImplements #216\n\n## Test plan\n- [x] `bash -n scripts/check-security-audit-ci-wait-runners.sh`\n- [x] Preflight with admin-capable `gh` (`dpkimball`): exit 0, `ALIGNED  dpk-build`\n- [x] Preflight with `dpkimball-cursor`: SKIP path, exit 1, no jq crash\n- [ ] CI green on this PR\n\n\nMade with [Cursor](https://cursor.com)",
+      "headRefOid": "0dca7ef6a941c1eb5038dd5d14cce797e126f197",
+      "reviewDecision": "REVIEW_REQUIRED",
+      "state": "OPEN",
+      "url": "https://github.com/dpkimball/dpk-ci/pull/222"
+    },
     "required_artifacts": [
       "decision-baseline.md",
       "spec.md",
@@ -84,8 +92,14 @@
   },
   "issue": 216,
   "schema_version": 1,
-  "stage": "pre-pr",
+  "stage": "code-review",
   "tier": "trivial",
   "verdict": "pass",
-  "warnings": []
+  "warnings": [
+    {
+      "code": "checks_empty",
+      "message": "PR has no reported checks (likely path filters); treating as empty set",
+      "path": null
+    }
+  ]
 }

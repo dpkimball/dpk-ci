@@ -1,7 +1,7 @@
 # Validation — Issue #216
 
 **Issue:** https://github.com/dpkimball/dpk-ci/issues/216
-**PR:** (pending)
+**PR:** https://github.com/dpkimball/dpk-ci/pull/222
 **Spec:** docs/issues/216/spec.md
 **Plan:** n/a — trivial (folded into spec)
 **run_id:** CA0B445C-D1A9-4D0E-BF7D-5B6965A6A6FA
