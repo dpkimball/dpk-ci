@@ -1,0 +1,64 @@
+{
+  "errors": [],
+  "evidence": {
+    "decision_baseline": {
+      "acceptance_criteria": [
+        {
+          "criterion": "configure-pypi-for-uv (or equivalent) sets UV_INDEX_STRATEGY=unsafe-best-match so private + public indexes are both considered for version selection",
+          "evidence": [
+            "file:.github/actions/configure-pypi-for-uv/action.yml",
+            "pr:https://github.com/dpkimball/dpk-ci/pull/215",
+            "commit:44e2fb4"
+          ],
+          "rationale": "Merged #215 added UV_INDEX_STRATEGY=unsafe-best-match to GITHUB_ENV",
+          "status": "already_satisfied"
+        },
+        {
+          "criterion": "deploy-qa uv sync passes --index-strategy unsafe-best-match (or inherits the env) so CI can install public wheels when private has an incomplete/older package",
+          "evidence": [
+            "file:.github/workflows/deploy-qa.yml",
+            "pr:https://github.com/dpkimball/dpk-ci/pull/215",
+            "commit:44e2fb4"
+          ],
+          "rationale": "deploy-qa Install passes --index-strategy with env fallback",
+          "status": "already_satisfied"
+        },
+        {
+          "criterion": "A consumer that needs ml-dtypes>=0.5 (video-decipher) can uv sync successfully on self-hosted CI with private PyPI configured",
+          "evidence": [
+            "pr:https://github.com/dpkimball/video-decipher/pull/22"
+          ],
+          "rationale": "Merged video-decipher #22 replaced ml-dtypes>=0.5 pin with onnx<1.19 due to numpy<2; exact filed constraint no longer present",
+          "status": "superseded"
+        },
+        {
+          "criterion": "Replacement: video-decipher self-hosted deploy-qa can resolve public package versions when private PyPI is incomplete/older (cross-index unsafe-best-match), as demonstrated by numpy 1.26.4",
+          "evidence": [
+            "pr:https://github.com/dpkimball/dpk-ci/pull/215",
+            "commit:44e2fb4",
+            "file:.github/actions/configure-pypi-for-uv/action.yml"
+          ],
+          "rationale": "Fail run 30847713394 without index-strategy (numpy only 2.2.6 on first index); success run 30849655916 with UV_INDEX_STRATEGY installed numpy==1.26.4 and ml-dtypes==0.5.4",
+          "status": "already_satisfied"
+        }
+      ],
+      "base_ref": "master",
+      "base_sha": "88f269127fb69f34ab25e1035f8179cfc9099a6e",
+      "issue": 214,
+      "schema_version": 1
+    },
+    "issue": {
+      "state": "OPEN",
+      "url": "https://github.com/dpkimball/dpk-ci/issues/214"
+    },
+    "required_artifacts": [
+      "decision-baseline.md"
+    ]
+  },
+  "issue": 214,
+  "schema_version": 1,
+  "stage": "decision-baseline",
+  "tier": "trivial",
+  "verdict": "pass",
+  "warnings": []
+}
