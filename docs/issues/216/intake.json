@@ -1,0 +1,17 @@
+{
+  "issue": 216,
+  "github_repo": "dpkimball/dpk-ci",
+  "classification": "ready",
+  "recommended_action": "proceed",
+  "readiness_score": 85,
+  "tier_hint": "standard",
+  "signals": [
+    "body has substance (178 words)",
+    "acceptance criteria / checklist present",
+    "problem / context stated",
+    "non-bug: no repro required",
+    "unlabeled"
+  ],
+  "rationale": "Readiness 85/100 >= 60; enter lifecycle at standard tier (Delivery re-confirms tier at step 2b).",
+  "exit_code": 0
+}

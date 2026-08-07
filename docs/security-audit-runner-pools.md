@@ -1,6 +1,7 @@
-# Consumer inventory: Security Audit Wait vs product-CI pools (dpk-ci#211 / #218)
+# Consumer inventory: Security Audit Wait vs product-CI pools (dpk-ci#211 / #216 / #218)
 
 Canonical pattern (ALIGNED): see `codev/specs/security-audit-consumer-alignment.md`.
+dpk-build pilot + preflight checker tracked by #216 (shipped via #217; keep this inventory and `scripts/check-security-audit-ci-wait-runners.sh` in sync).
 
 ## Done (disjoint labels — ALIGNED pilots)
 
@@ -27,6 +28,10 @@ Tracked by fleet epic #218.
 ```bash
 ./scripts/check-security-audit-ci-wait-runners.sh
 ```
+
+Requires `gh` auth that can **list self-hosted runners** (typically repo admin) and
+read workflow contents on each inventory repo. Limited tokens may `SKIP` most
+repos and exit non-zero — use an owner/admin account for a definitive fleet check.
 
 Fails unless each in-scope repo has:
 
