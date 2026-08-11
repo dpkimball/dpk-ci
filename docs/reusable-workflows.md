@@ -432,6 +432,53 @@ Fleet ALIGNED pattern: `codev/specs/security-audit-consumer-alignment.md` (#218)
 
 ---
 
+### Binder desktop CI / release
+
+#### `binder-ci.yml`
+
+Full workspace CI on self-hosted `product-ci`: `cargo fmt --check`, `CI=true make b`, plugin boundary-check. Consumer: `binder/.github/workflows/ci.yml`.
+
+#### `binder-ci-matrix.yml`
+
+Hosted multi-OS proof for `binder-app` (`fail-fast: false`):
+
+| Cell | Runner | Target |
+|------|--------|--------|
+| macos-aarch64 | `macos-14` | `aarch64-apple-darwin` |
+| windows-x86_64 | `windows-latest` | `x86_64-pc-windows-msvc` |
+| linux-x86_64 | `ubuntu-latest` | `x86_64-unknown-linux-gnu` |
+
+Does **not** produce installers. Call alongside `binder-ci.yml`. Require both checks in branch protection.
+
+```yaml
+jobs:
+  ci:
+    uses: dpkimball/dpk-ci/.github/workflows/binder-ci.yml@master
+    secrets: inherit
+  ci-matrix:
+    uses: dpkimball/dpk-ci/.github/workflows/binder-ci-matrix.yml@master
+    secrets: inherit
+```
+
+#### `binder-desktop-release.yml`
+
+Tag / `workflow_dispatch` packaging: DMG + portable Windows `.exe` + AppImage, smoke (start → healthy → CI kill), then draft→publish Release with `SHA256SUMS` + `build-manifest.json`.
+
+**Required input:** `dpk_ci_sha` — git SHA of the dpk-ci revision that contains the workflow file being executed (must match the `@sha` / pin used in `uses:`).
+
+```yaml
+jobs:
+  release:
+    uses: dpkimball/dpk-ci/.github/workflows/binder-desktop-release.yml@master
+    with:
+      dpk_ci_sha: "<same commit as uses pin, or master tip when @master>"
+    secrets: inherit
+```
+
+See `codev/specs/binder-desktop-release-ci.md` and issue #224.
+
+---
+
 ## Future Workflows
 
 Additional reusable workflows planned:
