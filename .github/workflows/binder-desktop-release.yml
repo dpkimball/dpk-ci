@@ -1,0 +1,516 @@
+name: Binder Desktop Release (Reusable)
+
+# Tag/dispatch release packaging for Binder desktop installers.
+# Per-OS: build → package script → smoke → upload job artifact.
+# Aggregator: SHA256SUMS + build-manifest.json → draft Release → undraft when all green.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Version without leading v (optional; derived from tag when empty)"
+        required: false
+        type: string
+        default: ""
+      binder_ref:
+        description: "Binder ref to build (default: calling ref)"
+        required: false
+        type: string
+        default: ""
+      dpk_ci_sha:
+        description: "Git SHA of the dpk-ci workflow revision being executed"
+        required: true
+        type: string
+    secrets:
+      PAT_WORKFLOWGITACTION:
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      binder_sha: ${{ steps.pins.outputs.binder_sha }}
+      binder_ref: ${{ steps.meta.outputs.binder_ref }}
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+      bindb_sha: ${{ steps.pins.outputs.bindb_sha }}
+      dpk2_sha: ${{ steps.pins.outputs.dpk2_sha }}
+    steps:
+      - name: Resolve version and ref
+        id: meta
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_REF: ${{ inputs.binder_ref }}
+        run: |
+          set -euo pipefail
+          ref="${INPUT_REF:-}"
+          if [[ -z "$ref" ]]; then
+            ref="${GITHUB_SHA}"
+          fi
+          tag_name=""
+          version="${INPUT_VERSION:-}"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            tag_name="$GITHUB_REF_NAME"
+            if [[ -z "$version" ]]; then
+              version="${GITHUB_REF_NAME#v}"
+            fi
+            ref="$GITHUB_REF"
+          fi
+          if [[ -z "$version" ]]; then
+            short="$(echo "$GITHUB_SHA" | cut -c1-7)"
+            version="0.0.0-sha.${short}"
+          fi
+          if [[ -z "$tag_name" ]]; then
+            tag_name="v${version}"
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "binder_ref=${ref}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${tag_name}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ steps.meta.outputs.binder_ref }}
+          path: binder
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - name: Record binder commit + sibling pins
+        id: pins
+        working-directory: binder
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          binder_sha="$(git rev-parse HEAD)"
+          echo "binder_sha=${binder_sha}" >> "$GITHUB_OUTPUT"
+          mkdir -p "$GITHUB_WORKSPACE/pins"
+
+          resolve_repo() {
+            local name="$1"
+            local sha=""
+            if [[ -f ci/release-pins.toml ]]; then
+              sha="$(grep -E "^${name}[[:space:]]*=" ci/release-pins.toml | head -1 | sed -E 's/^[^=]+="?([^"]+)"?.*/\1/' || true)"
+            fi
+            if [[ -z "$sha" || "$sha" == "REPLACE_ME" ]]; then
+              sha="$(curl -fsSL -H "Authorization: Bearer ${TOKEN}" \
+                -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/${OWNER}/${name}/commits/master" \
+                | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
+            fi
+            echo "${name}_sha=${sha}" >> "$GITHUB_OUTPUT"
+            echo "${name}=${sha}" >> "$GITHUB_WORKSPACE/pins/pins.env"
+            echo "${name} ${sha}"
+          }
+
+          resolve_repo bindb
+          resolve_repo dpk2
+
+          python3 - <<PY
+          import json, pathlib, os
+          env = pathlib.Path(os.environ["GITHUB_WORKSPACE"]) / "pins" / "pins.env"
+          pins = {"binder": "${binder_sha}"}
+          for line in env.read_text().splitlines():
+              k, v = line.split("=", 1)
+              pins[k] = v
+          out = pathlib.Path(os.environ["GITHUB_WORKSPACE"]) / "pins" / "pins.json"
+          out.write_text(json.dumps(pins, indent=2) + "\n")
+          print(json.dumps(pins, indent=2))
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-pins
+          path: pins/pins.json
+
+  package-macos:
+    name: Package macOS
+    needs: prepare
+    runs-on: macos-14
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ needs.prepare.outputs.binder_ref }}
+          path: binder
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/bindb
+          ref: ${{ needs.prepare.outputs.bindb_sha }}
+          path: bindb
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/dpk2
+          ref: ${{ needs.prepare.outputs.dpk2_sha }}
+          path: dpk2
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - name: Clean tree check
+        working-directory: binder
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$(git status --porcelain)" ]]; then
+            echo "ERROR: dirty binder tree after checkout" >&2
+            git status --porcelain
+            exit 1
+          fi
+
+      - name: Install plugins
+        working-directory: binder
+        env:
+          PLUGIN_CHECKOUT_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION }}
+        shell: bash
+        run: bash ci/install-plugins.sh
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: binder
+          key: binder-release-aarch64-apple-darwin
+          shared-key: binder-release
+
+      - name: Build + package + smoke
+        working-directory: binder
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          BINDER_VERSION: ${{ needs.prepare.outputs.version }}
+          BINDER_GIT_SHA: ${{ needs.prepare.outputs.binder_sha }}
+          RUST_TARGET_TRIPLE: aarch64-apple-darwin
+          OUT_DIR: ${{ github.workspace }}/out-macos
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          export BINDER_BUILD_DATE_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          host="$(rustc -vV | awk '/^host:/{print $2}')"
+          echo "ASSERT_TRIPLE=${RUST_TARGET_TRIPLE} host=${host}"
+          case "$host" in aarch64-apple-darwin) ;; *) echo "bad host $host" >&2; exit 1 ;; esac
+          cargo build --release -p binder-app --target "${RUST_TARGET_TRIPLE}"
+          export BIN_PATH="${GITHUB_WORKSPACE}/binder/target/${RUST_TARGET_TRIPLE}/release/binder"
+          bash ci/package-macos.sh
+          bash ci/smoke-macos.sh "$(cat "${OUT_DIR}/artifact-path.txt")"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-macos
+          path: out-macos/*
+
+  package-windows:
+    name: Package Windows
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ needs.prepare.outputs.binder_ref }}
+          path: binder
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/bindb
+          ref: ${{ needs.prepare.outputs.bindb_sha }}
+          path: bindb
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/dpk2
+          ref: ${{ needs.prepare.outputs.dpk2_sha }}
+          path: dpk2
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - name: Clean tree check
+        working-directory: binder
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$(git status --porcelain)" ]]; then
+            echo "ERROR: dirty binder tree after checkout" >&2
+            git status --porcelain
+            exit 1
+          fi
+
+      - name: Install plugins
+        working-directory: binder
+        env:
+          PLUGIN_CHECKOUT_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION }}
+        shell: bash
+        run: bash ci/install-plugins.sh
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: binder
+          key: binder-release-x86_64-pc-windows-msvc
+          shared-key: binder-release
+
+      - name: Build + package + smoke
+        working-directory: binder
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          BINDER_VERSION: ${{ needs.prepare.outputs.version }}
+          BINDER_GIT_SHA: ${{ needs.prepare.outputs.binder_sha }}
+          RUST_TARGET_TRIPLE: x86_64-pc-windows-msvc
+          OUT_DIR: ${{ github.workspace }}/out-windows
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:OUT_DIR | Out-Null
+          $env:BINDER_BUILD_DATE_UTC = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+          cargo build --release -p binder-app --target $env:RUST_TARGET_TRIPLE
+          $env:BIN_PATH = Join-Path $env:GITHUB_WORKSPACE "binder/target/$($env:RUST_TARGET_TRIPLE)/release/binder.exe"
+          & pwsh -File ci/package-windows.ps1
+          $artifact = (Get-Content (Join-Path $env:OUT_DIR "artifact-path.txt") -Raw).Trim()
+          & pwsh -File ci/smoke-windows.ps1 $artifact
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-windows
+          path: out-windows/*
+
+  package-linux:
+    name: Package Linux
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ needs.prepare.outputs.binder_ref }}
+          path: binder
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/bindb
+          ref: ${{ needs.prepare.outputs.bindb_sha }}
+          path: bindb
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/dpk2
+          ref: ${{ needs.prepare.outputs.dpk2_sha }}
+          path: dpk2
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - name: Clean tree check
+        working-directory: binder
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$(git status --porcelain)" ]]; then
+            echo "ERROR: dirty binder tree after checkout" >&2
+            git status --porcelain
+            exit 1
+          fi
+
+      - name: Install plugins
+        working-directory: binder
+        env:
+          PLUGIN_CHECKOUT_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION }}
+        shell: bash
+        run: bash ci/install-plugins.sh
+
+      - name: Install xvfb
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: binder
+          key: binder-release-x86_64-unknown-linux-gnu
+          shared-key: binder-release
+
+      - name: Build + package + smoke
+        working-directory: binder
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          BINDER_VERSION: ${{ needs.prepare.outputs.version }}
+          BINDER_GIT_SHA: ${{ needs.prepare.outputs.binder_sha }}
+          RUST_TARGET_TRIPLE: x86_64-unknown-linux-gnu
+          OUT_DIR: ${{ github.workspace }}/out-linux
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          export BINDER_BUILD_DATE_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          cargo build --release -p binder-app --target "${RUST_TARGET_TRIPLE}"
+          export BIN_PATH="${GITHUB_WORKSPACE}/binder/target/${RUST_TARGET_TRIPLE}/release/binder"
+          bash ci/package-linux.sh
+          bash ci/smoke-linux.sh "$(cat "${OUT_DIR}/artifact-path.txt")"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-linux
+          path: out-linux/*
+
+  publish:
+    name: Publish Release
+    needs: [prepare, package-macos, package-windows, package-linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pkg-macos
+          path: pkgs/macos
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pkg-windows
+          path: pkgs/windows
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pkg-linux
+          path: pkgs/linux
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-pins
+          path: pins
+
+      - name: Aggregate + publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
+          BINDER_SHA: ${{ needs.prepare.outputs.binder_sha }}
+          BINDB_SHA: ${{ needs.prepare.outputs.bindb_sha }}
+          DPK2_SHA: ${{ needs.prepare.outputs.dpk2_sha }}
+          DPK_CI_SHA: ${{ inputs.dpk_ci_sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          python3 <<'PY'
+          import hashlib, json, os, pathlib, datetime
+
+          root = pathlib.Path("pkgs")
+          metas = []
+          for meta_path in sorted(root.rglob("package-meta.json")):
+              meta = json.loads(meta_path.read_text())
+              candidates = list(meta_path.parent.glob(meta["name"]))
+              if not candidates:
+                  raise SystemExit(f"missing artifact for {meta}")
+              art = candidates[0]
+              dest = pathlib.Path("dist") / meta["name"]
+              dest.write_bytes(art.read_bytes())
+              digest = hashlib.sha256(dest.read_bytes()).hexdigest()
+              meta["sha256"] = digest
+              meta["bytes"] = dest.stat().st_size
+              metas.append(meta)
+
+          sums = pathlib.Path("dist/SHA256SUMS")
+          with sums.open("w") as f:
+              for m in metas:
+                  f.write(f"{m['sha256']}  {m['name']}\n")
+
+          lock_sha = None
+          for c in pathlib.Path(".").rglob("Cargo.lock"):
+              lock_sha = hashlib.sha256(c.read_bytes()).hexdigest()
+              break
+
+          manifest = {
+              "binder_tag": os.environ["TAG_NAME"],
+              "binder_commit": os.environ["BINDER_SHA"],
+              "bindb_commit": os.environ["BINDB_SHA"],
+              "dpk2_commit": os.environ["DPK2_SHA"],
+              "dpk_ci_commit": os.environ["DPK_CI_SHA"],
+              "plugin_revisions": {},
+              "rustc_version": "see per-job logs",
+              "cargo_lock_sha256": lock_sha,
+              "build_date_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "workflow_run_id": os.environ["RUN_ID"],
+              "workflow_url": os.environ["RUN_URL"],
+              "artifacts": [
+                  {
+                      "name": m["name"],
+                      "rust_target_triple": m["rust_target_triple"],
+                      "sha256": m["sha256"],
+                      "bytes": m["bytes"],
+                      "arch": m.get("arch"),
+                  }
+                  for m in metas
+              ],
+          }
+          pins_path = pathlib.Path("pins/pins.json")
+          if pins_path.exists():
+              manifest["pins"] = json.loads(pins_path.read_text())
+          pathlib.Path("dist/build-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+          print(json.dumps(manifest, indent=2))
+          PY
+
+          notes=$(cat <<EOF
+          ## Binder ${VERSION} (desktop)
+
+          **Unsigned** — Gatekeeper / SmartScreen warnings are expected until Phase 3 signing.
+
+          ### Verify
+          \`\`\`bash
+          shasum -a 256 -c SHA256SUMS
+          \`\`\`
+
+          ### Provenance
+          - Tag: \`${TAG_NAME}\`
+          - Binder commit: \`${BINDER_SHA}\`
+          - bindb: \`${BINDB_SHA}\`
+          - dpk2: \`${DPK2_SHA}\`
+          - dpk-ci workflow: \`${DPK_CI_SHA}\`
+          - Workflow: ${RUN_URL}
+
+          See \`build-manifest.json\` for full artifact triples and hashes.
+
+          Windows artifact is a **portable** \`.exe\` (not a full installer) unless notes say otherwise.
+          EOF
+          )
+
+          if gh release view "$TAG_NAME" --repo "$REPO" >/dev/null 2>&1; then
+            echo "Release $TAG_NAME exists"
+          else
+            gh release create "$TAG_NAME" --repo "$REPO" --draft --title "Binder ${VERSION}" --notes "$notes" --target "$BINDER_SHA"
+          fi
+
+          existing="$(gh api "repos/${REPO}/releases/tags/${TAG_NAME}" --jq '.assets[].name' 2>/dev/null || true)"
+          for f in dist/*; do
+            base="$(basename "$f")"
+            if echo "$existing" | grep -Fxq "$base"; then
+              aid="$(gh api "repos/${REPO}/releases/tags/${TAG_NAME}" --jq ".assets[] | select(.name==\"${base}\") | .id")"
+              gh api -X DELETE "repos/${REPO}/releases/assets/${aid}"
+            fi
+          done
+
+          gh release upload "$TAG_NAME" dist/* --repo "$REPO" --clobber
+          gh release edit "$TAG_NAME" --repo "$REPO" --draft=false --notes "$notes"
+          echo "Published $TAG_NAME"
