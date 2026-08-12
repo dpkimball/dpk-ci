@@ -3,7 +3,7 @@ name: Binder Desktop Release (Reusable)
 # Tag/dispatch release packaging for Binder desktop installers.
 # Per-OS: build → package script → smoke → upload job artifact.
 # Aggregator: SHA256SUMS + build-manifest.json → draft Release → undraft when all green.
-# Linux: QA product-ci. macOS: product-ci-macos (DPK-Studio). Windows: product-ci-windows.
+# Linux: QA product-ci-linux. macOS: product-ci-macos (DPK-Studio). Windows: product-ci-windows.
 
 on:
   workflow_call:
@@ -32,7 +32,7 @@ permissions:
 jobs:
   prepare:
     name: Prepare
-    runs-on: product-ci
+    runs-on: product-ci-linux
     outputs:
       version: ${{ steps.meta.outputs.version }}
       binder_sha: ${{ steps.pins.outputs.binder_sha }}
@@ -294,7 +294,7 @@ jobs:
   package-linux:
     name: Package Linux
     needs: prepare
-    runs-on: product-ci
+    runs-on: product-ci-linux
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -406,7 +406,7 @@ jobs:
   publish:
     name: Publish Release
     needs: [prepare, package-macos, package-windows, package-linux]
-    runs-on: product-ci
+    runs-on: product-ci-linux
     timeout-minutes: 30
     steps:
       - uses: actions/download-artifact@v4

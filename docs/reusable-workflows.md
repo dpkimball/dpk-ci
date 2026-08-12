@@ -436,7 +436,7 @@ Fleet ALIGNED pattern: `codev/specs/security-audit-consumer-alignment.md` (#218)
 
 #### `binder-ci.yml`
 
-Full workspace CI on self-hosted `product-ci`: `cargo fmt --check`, `CI=true make b`, plugin boundary-check. Consumer: `binder/.github/workflows/ci.yml`.
+Full workspace CI on self-hosted `product-ci-linux`: `cargo fmt --check`, `CI=true make b`, plugin boundary-check. Consumer: `binder/.github/workflows/ci.yml`.
 
 #### `binder-ci-matrix.yml`
 
@@ -446,7 +446,7 @@ Multi-OS `binder-app` build/test (`fail-fast: false`). Does **not** produce inst
 |------|--------|--------|
 | macos-aarch64 | `product-ci-macos` (DPK-Studio) | `aarch64-apple-darwin` |
 | windows-x86_64 | `product-ci-windows` (self-hosted Windows) | `x86_64-pc-windows-msvc` |
-| linux-x86_64 | `product-ci` (QA) | `x86_64-unknown-linux-gnu` |
+| linux-x86_64 | `product-ci-linux` (QA) | `x86_64-unknown-linux-gnu` |
 
 Does **not** produce installers. Call alongside `binder-ci.yml`. Require both checks in branch protection.
 

@@ -36,5 +36,5 @@ jobs:
       repository_name: dpk-ci
       github_repository: dpkimball/dpk-ci
       classification: high
-      runner: product-ci
+      runner: product-ci-linux
     secrets: inherit

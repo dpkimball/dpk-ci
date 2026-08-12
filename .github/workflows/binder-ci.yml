@@ -15,7 +15,7 @@ jobs:
   test:
     name: Test
     # Disjoint from Security Audit Wait (ci-wait) — dpk-ci#218 / #211
-    runs-on: product-ci
+    runs-on: product-ci-linux
     timeout-minutes: 60
     steps:
       # product-ci reuses _work. Jobs that checkout at GITHUB_WORKSPACE root
@@ -67,7 +67,7 @@ jobs:
   boundary-check:
     name: Boundary Check
     # Disjoint from Security Audit Wait (ci-wait) — dpk-ci#218 / #211
-    runs-on: product-ci
+    runs-on: product-ci-linux
     timeout-minutes: 30
     steps:
       - name: Reset self-hosted workspace

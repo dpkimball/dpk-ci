@@ -1,8 +1,8 @@
 name: Binder CI Matrix (Reusable)
 
 # Multi-OS build/test for binder-app.
-# Complements binder-ci.yml (product-ci full make b + boundary-check).
-# Linux: QA product-ci. macOS: DPK-Studio product-ci-macos. Windows: product-ci-windows.
+# Complements binder-ci.yml (product-ci-linux full make b + boundary-check).
+# Linux: QA product-ci-linux. macOS: DPK-Studio product-ci-macos. Windows: product-ci-windows.
 # Do not upload DMG/EXE here — that is binder-desktop-release.yml.
 
 on:
@@ -32,7 +32,7 @@ jobs:
             triple: x86_64-pc-windows-msvc
             assert_host_aarch64: false
           - name: linux-x86_64
-            runs-on: product-ci
+            runs-on: product-ci-linux
             triple: x86_64-unknown-linux-gnu
             assert_host_aarch64: false
 
