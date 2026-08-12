@@ -15,9 +15,17 @@ jobs:
   test:
     name: Test
     # Disjoint from Security Audit Wait (ci-wait) — dpk-ci#218 / #211
-    runs-on: product-ci
+    runs-on: product-ci-linux
     timeout-minutes: 60
     steps:
+      # product-ci reuses _work. Jobs that checkout at GITHUB_WORKSPACE root
+      # leave Cargo.toml that makes sibling checkouts (dpk-build) look nested.
+      - name: Reset self-hosted workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          find "${GITHUB_WORKSPACE}" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+
       - uses: actions/checkout@v4
         with:
           path: binder
@@ -46,6 +54,10 @@ jobs:
           PLUGIN_CHECKOUT_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION }}
         run: bash ci/install-plugins.sh
 
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
       - name: cargo fmt
         run: cargo fmt -- --check
         working-directory: binder
@@ -59,9 +71,15 @@ jobs:
   boundary-check:
     name: Boundary Check
     # Disjoint from Security Audit Wait (ci-wait) — dpk-ci#218 / #211
-    runs-on: product-ci
+    runs-on: product-ci-linux
     timeout-minutes: 30
     steps:
+      - name: Reset self-hosted workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          find "${GITHUB_WORKSPACE}" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+
       - uses: actions/checkout@v4
         with:
           path: binder
@@ -95,6 +113,8 @@ jobs:
         env:
           PLUGIN_CHECKOUT_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION }}
         run: bash ci/install-plugins.sh
+
+      - uses: dtolnay/rust-toolchain@stable
 
       - name: boundary-check story-binder
         if: hashFiles('story-binder/Cargo.toml') != ''
