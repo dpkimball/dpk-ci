@@ -444,9 +444,9 @@ Multi-OS `binder-app` build/test (`fail-fast: false`). Does **not** produce inst
 
 | Cell | Runner | Target |
 |------|--------|--------|
-| macos-aarch64 | `macos-14` (GitHub-hosted) | `aarch64-apple-darwin` |
-| windows-x86_64 | `windows-latest` (GitHub-hosted) | `x86_64-pc-windows-msvc` |
-| linux-x86_64 | `product-ci` (QA self-hosted) | `x86_64-unknown-linux-gnu` |
+| macos-aarch64 | `product-ci-macos` (DPK-Studio) | `aarch64-apple-darwin` |
+| windows-x86_64 | `product-ci-windows` (self-hosted Windows) | `x86_64-pc-windows-msvc` |
+| linux-x86_64 | `product-ci` (QA) | `x86_64-unknown-linux-gnu` |
 
 Does **not** produce installers. Call alongside `binder-ci.yml`. Require both checks in branch protection.
 

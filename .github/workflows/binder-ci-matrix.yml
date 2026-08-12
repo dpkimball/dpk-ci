@@ -2,8 +2,8 @@ name: Binder CI Matrix (Reusable)
 
 # Multi-OS build/test for binder-app.
 # Complements binder-ci.yml (product-ci full make b + boundary-check).
-# Linux runs on QA product-ci. macOS/Windows stay GitHub-hosted (no self-hosted
-# mac/win runners). Do not upload DMG/EXE here — that is binder-desktop-release.yml.
+# Linux: QA product-ci. macOS: DPK-Studio product-ci-macos. Windows: product-ci-windows.
+# Do not upload DMG/EXE here — that is binder-desktop-release.yml.
 
 on:
   workflow_call:
@@ -24,11 +24,11 @@ jobs:
       matrix:
         include:
           - name: macos-aarch64
-            runs-on: macos-14
+            runs-on: product-ci-macos
             triple: aarch64-apple-darwin
             assert_host_aarch64: true
           - name: windows-x86_64
-            runs-on: windows-latest
+            runs-on: product-ci-windows
             triple: x86_64-pc-windows-msvc
             assert_host_aarch64: false
           - name: linux-x86_64
@@ -38,11 +38,17 @@ jobs:
 
     steps:
       - name: Reset self-hosted workspace
-        if: runner.os == 'Linux'
+        if: runner.environment == 'self-hosted' && runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
           find "${GITHUB_WORKSPACE}" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+
+      - name: Reset self-hosted workspace
+        if: runner.environment == 'self-hosted' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Get-ChildItem -Force $env:GITHUB_WORKSPACE | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
       - uses: actions/checkout@v4
         with:
@@ -119,7 +125,7 @@ jobs:
           case "$host" in
             aarch64-apple-darwin) ;;
             *)
-              echo "ERROR: expected aarch64 host on macos-14, got $host" >&2
+              echo "ERROR: expected aarch64-apple-darwin host, got $host" >&2
               exit 1
               ;;
           esac
