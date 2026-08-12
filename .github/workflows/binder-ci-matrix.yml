@@ -1,10 +1,9 @@
 name: Binder CI Matrix (Reusable)
 
-# Linux binder-app build/test on QA product-ci.
+# Multi-OS build/test for binder-app.
 # Complements binder-ci.yml (product-ci full make b + boundary-check).
-# GitHub-hosted macOS/Windows cells are omitted: hosted minutes are billing-blocked
-# and there is no self-hosted mac/win runner. Re-add those cells when runners exist.
-# Do not upload DMG/EXE here — release packaging is binder-desktop-release.yml.
+# Linux runs on QA product-ci. macOS/Windows stay GitHub-hosted (no self-hosted
+# mac/win runners). Do not upload DMG/EXE here — that is binder-desktop-release.yml.
 
 on:
   workflow_call:
@@ -24,12 +23,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: macos-aarch64
+            runs-on: macos-14
+            triple: aarch64-apple-darwin
+            assert_host_aarch64: true
+          - name: windows-x86_64
+            runs-on: windows-latest
+            triple: x86_64-pc-windows-msvc
+            assert_host_aarch64: false
           - name: linux-x86_64
             runs-on: product-ci
             triple: x86_64-unknown-linux-gnu
+            assert_host_aarch64: false
 
     steps:
       - name: Reset self-hosted workspace
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
@@ -97,6 +106,23 @@ jobs:
         with:
           targets: ${{ matrix.triple }}
           components: rustfmt, clippy
+
+      - name: Assert macOS host is aarch64
+        if: matrix.assert_host_aarch64
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc -vV
+          host="$(rustc -vV | awk '/^host:/{print $2}')"
+          echo "ASSERT_TRIPLE=${{ matrix.triple }}"
+          echo "ASSERT_HOST=$host"
+          case "$host" in
+            aarch64-apple-darwin) ;;
+            *)
+              echo "ERROR: expected aarch64 host on macos-14, got $host" >&2
+              exit 1
+              ;;
+          esac
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
