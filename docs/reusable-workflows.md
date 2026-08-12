@@ -440,13 +440,11 @@ Full workspace CI on self-hosted `product-ci`: `cargo fmt --check`, `CI=true mak
 
 #### `binder-ci-matrix.yml`
 
-Hosted multi-OS proof for `binder-app` (`fail-fast: false`):
+Linux `binder-app` build/test on QA `product-ci` (`fail-fast: false`). GitHub-hosted macOS/Windows cells are omitted while hosted minutes are billing-blocked and no self-hosted mac/win runners exist.
 
 | Cell | Runner | Target |
 |------|--------|--------|
-| macos-aarch64 | `macos-14` | `aarch64-apple-darwin` |
-| windows-x86_64 | `windows-latest` | `x86_64-pc-windows-msvc` |
-| linux-x86_64 | `ubuntu-latest` | `x86_64-unknown-linux-gnu` |
+| linux-x86_64 | `product-ci` | `x86_64-unknown-linux-gnu` |
 
 Does **not** produce installers. Call alongside `binder-ci.yml`. Require both checks in branch protection.
 
