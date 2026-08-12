@@ -270,7 +270,7 @@ jobs:
 
       - name: Build + package + smoke
         working-directory: binder
-        shell: pwsh
+        shell: powershell
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           BINDER_VERSION: ${{ needs.prepare.outputs.version }}
