@@ -46,7 +46,7 @@ jobs:
 
       - name: Reset self-hosted workspace
         if: runner.environment == 'self-hosted' && runner.os == 'Windows'
-        shell: pwsh
+        shell: powershell
         run: |
           Get-ChildItem -Force $env:GITHUB_WORKSPACE | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
