@@ -54,6 +54,10 @@ jobs:
           PLUGIN_CHECKOUT_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION }}
         run: bash ci/install-plugins.sh
 
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
       - name: cargo fmt
         run: cargo fmt -- --check
         working-directory: binder
@@ -109,6 +113,8 @@ jobs:
         env:
           PLUGIN_CHECKOUT_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION }}
         run: bash ci/install-plugins.sh
+
+      - uses: dtolnay/rust-toolchain@stable
 
       - name: boundary-check story-binder
         if: hashFiles('story-binder/Cargo.toml') != ''
