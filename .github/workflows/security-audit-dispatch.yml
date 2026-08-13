@@ -198,6 +198,13 @@ jobs:
             exit 0
           fi
 
+          # Always request an audit on PRs (including docs-only).
+          #
+          # GitHub App `dpk-security-audit` opens a check suite on every PR head.
+          # If we skip without creating a Check Run, that suite stays `queued`
+          # forever and the PR looks CI-stuck (binder #31 / dpk-ci#229).
+          # The audit service creates/completes the Check Run; docs-only audits
+          # are typically fast.
           NON_DOC=""
           while IFS= read -r f; do
             [[ -z "${f}" ]] && continue
@@ -209,15 +216,15 @@ jobs:
             esac
           done <<< "${FILES}"
 
+          echo "run_audit=true" >> "$GITHUB_OUTPUT"
           if [[ -z "${NON_DOC}" ]]; then
-            echo "run_audit=false" >> "$GITHUB_OUTPUT"
-            echo "reason=docs-only" >> "$GITHUB_OUTPUT"
+            echo "reason=docs-only-still-report-check" >> "$GITHUB_OUTPUT"
             {
-              echo "Docs-only PR (md/mdx/rst/txt); skipping full security audit."
+              echo "Docs-only PR (md/mdx/rst/txt); still requesting audit so the"
+              echo "dpk-security-audit Check Run completes (dpk-ci#229)."
               echo "${FILES}"
             }
           else
-            echo "run_audit=true" >> "$GITHUB_OUTPUT"
             echo "reason=code-or-config-changes" >> "$GITHUB_OUTPUT"
           fi
 
