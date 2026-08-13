@@ -22,8 +22,15 @@ on:
         description: "Git SHA of the dpk-ci workflow revision being executed"
         required: true
         type: string
+      binder_cloud_desktop_api_url:
+        description: "binder-cloud API prefix, e.g. https://host/api/v1"
+        required: false
+        type: string
+        default: ""
     secrets:
       PAT_WORKFLOWGITACTION:
+        required: false
+      BINDER_DESKTOP_RELEASE_TOKEN:
         required: false
 
 permissions:
@@ -402,6 +409,239 @@ jobs:
         with:
           name: pkg-linux
           path: out-linux/*
+
+  cloud-publish:
+    name: Publish to binder-cloud
+    needs: [prepare, package-macos, package-windows, package-linux]
+    if: ${{ always() && needs.package-macos.result == 'success' }}
+    runs-on: product-ci-linux
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pkg-macos
+          path: pkgs/macos
+
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: pkg-windows
+          path: pkgs/windows
+          if-no-files-found: ignore
+
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: pkg-linux
+          path: pkgs/linux
+          if-no-files-found: ignore
+
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: release-pins
+          path: pins
+          if-no-files-found: ignore
+
+      - name: Initiate, upload, complete
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
+          BINDER_SHA: ${{ needs.prepare.outputs.binder_sha }}
+          BINDB_SHA: ${{ needs.prepare.outputs.bindb_sha }}
+          DPK2_SHA: ${{ needs.prepare.outputs.dpk2_sha }}
+          DPK_CI_SHA: ${{ inputs.dpk_ci_sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          INPUT_API_URL: ${{ inputs.binder_cloud_desktop_api_url }}
+          VAR_API_URL: ${{ vars.BINDER_CLOUD_DESKTOP_API_URL }}
+          BINDER_DESKTOP_RELEASE_TOKEN: ${{ secrets.BINDER_DESKTOP_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          API_URL="${INPUT_API_URL:-}"
+          if [[ -z "$API_URL" ]]; then
+            API_URL="${VAR_API_URL:-}"
+          fi
+          TOKEN="${BINDER_DESKTOP_RELEASE_TOKEN:-}"
+          if [[ -z "$API_URL" || -z "$TOKEN" ]]; then
+            echo "cloud-publish skipped (BINDER_CLOUD_DESKTOP_API_URL or BINDER_DESKTOP_RELEASE_TOKEN unset)"
+            exit 0
+          fi
+          API_URL="${API_URL%/}"
+          mkdir -p dist
+          python3 <<'PY'
+          import hashlib, json, os, pathlib, datetime, sys
+
+          root = pathlib.Path("pkgs")
+          metas = []
+          for meta_path in sorted(root.rglob("package-meta.json")):
+              meta = json.loads(meta_path.read_text())
+              candidates = list(meta_path.parent.glob(meta["name"]))
+              if not candidates:
+                  print(f"warning: missing artifact for {meta['name']}", file=sys.stderr)
+                  continue
+              art = candidates[0]
+              dest = pathlib.Path("dist") / meta["name"]
+              dest.write_bytes(art.read_bytes())
+              digest = hashlib.sha256(dest.read_bytes()).hexdigest()
+              meta["sha256"] = digest
+              meta["bytes"] = dest.stat().st_size
+              metas.append(meta)
+
+          lock_sha = None
+          for c in pathlib.Path(".").rglob("Cargo.lock"):
+              lock_sha = hashlib.sha256(c.read_bytes()).hexdigest()
+              break
+
+          manifest = {
+              "binder_tag": os.environ["TAG_NAME"],
+              "binder_commit": os.environ["BINDER_SHA"],
+              "bindb_commit": os.environ["BINDB_SHA"],
+              "dpk2_commit": os.environ["DPK2_SHA"],
+              "dpk_ci_commit": os.environ["DPK_CI_SHA"],
+              "plugin_revisions": {},
+              "rustc_version": "see per-job logs",
+              "cargo_lock_sha256": lock_sha,
+              "build_date_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "workflow_run_id": os.environ["RUN_ID"],
+              "workflow_url": os.environ["RUN_URL"],
+              "artifacts": [
+                  {
+                      "name": m["name"],
+                      "rust_target_triple": m["rust_target_triple"],
+                      "sha256": m["sha256"],
+                      "bytes": m["bytes"],
+                      "arch": m.get("arch"),
+                  }
+                  for m in metas
+              ],
+          }
+          pins_path = pathlib.Path("pins/pins.json")
+          if pins_path.exists():
+              manifest["pins"] = json.loads(pins_path.read_text())
+          pathlib.Path("dist/build-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+          pathlib.Path("dist/metas.json").write_text(json.dumps(metas) + "\n")
+          print("platforms:", [m["name"] for m in metas])
+          PY
+
+          python3 - "$API_URL" "$VERSION" "$TAG_NAME" <<'PY'
+          import json, os, pathlib, subprocess, sys
+
+          api_url, version, tag_name = sys.argv[1:4]
+          token = os.environ["BINDER_DESKTOP_RELEASE_TOKEN"]
+          metas = json.loads(pathlib.Path("dist/metas.json").read_text())
+          manifest = json.loads(pathlib.Path("dist/build-manifest.json").read_text())
+
+          def platform_of(name: str) -> str | None:
+              if name.endswith("-macos-aarch64.dmg"):
+                  return "macos-aarch64"
+              if name.endswith("-windows-x86_64.exe"):
+                  return "windows-x86_64"
+              if name.endswith("-linux-x86_64.AppImage"):
+                  return "linux-x86_64"
+              return None
+
+          ctypes = {
+              "macos-aarch64": "application/x-apple-diskimage",
+              "windows-x86_64": "application/vnd.microsoft.portable-executable",
+              "linux-x86_64": "application/octet-stream",
+          }
+          assets = []
+          files = {}
+          for meta in metas:
+              plat = platform_of(meta["name"])
+              if not plat:
+                  continue
+              assets.append({
+                  "platform": plat,
+                  "filename": meta["name"],
+                  "content_type": ctypes[plat],
+                  "sha256": meta["sha256"],
+                  "bytes": meta["bytes"],
+              })
+              files[plat] = pathlib.Path("dist") / meta["name"]
+
+          if "macos-aarch64" not in files:
+              raise SystemExit("cloud-publish: macos artifact missing")
+
+          body = {
+              "version": version,
+              "tag_name": tag_name,
+              "channel": "stable",
+              "signed": False,
+              "build_manifest": manifest,
+              "assets": assets,
+          }
+          pathlib.Path("/tmp/initiate.json").write_text(json.dumps(body))
+          init = subprocess.run(
+              [
+                  "curl", "-sS", "-w", "%{http_code}", "-o", "/tmp/initiate-response.json",
+                  "-X", "POST", f"{api_url}/desktop/releases/initiate",
+                  "-H", f"Authorization: Bearer {token}",
+                  "-H", "Content-Type: application/json",
+                  "-d", "@/tmp/initiate.json",
+              ],
+              capture_output=True,
+              text=True,
+              check=False,
+          )
+          code = init.stdout.strip()[-3:] if init.stdout else "000"
+          # curl -w appends code to stdout when not using -o only... we used -o so stdout is just code
+          http = init.stdout.strip()
+          if http != "201":
+              print("initiate failed", http, file=sys.stderr)
+              print(pathlib.Path("/tmp/initiate-response.json").read_text()[:2000], file=sys.stderr)
+              raise SystemExit(1)
+          resp = json.loads(pathlib.Path("/tmp/initiate-response.json").read_text())
+          release_id = resp["id"]
+          completed = []
+          for slot in resp["uploads"]:
+              plat = slot["platform"]
+              path = files.get(plat)
+              if path is None:
+                  print(f"warning: no local file for {plat}", file=sys.stderr)
+                  continue
+              put = subprocess.run(
+                  [
+                      "curl", "-sS", "-f", "-X", "PUT",
+                      "-H", f"Content-Type: {ctypes[plat]}",
+                      "--upload-file", str(path),
+                      slot["put_url"],
+                  ],
+                  check=False,
+              )
+              if put.returncode != 0:
+                  if plat == "macos-aarch64":
+                      raise SystemExit("cloud-publish: macos PUT failed")
+                  print(f"warning: PUT failed for {plat}", file=sys.stderr)
+                  continue
+              meta = next(m for m in metas if platform_of(m["name"]) == plat)
+              completed.append({"platform": plat, "sha256": meta["sha256"], "bytes": meta["bytes"]})
+
+          if not any(c["platform"] == "macos-aarch64" for c in completed):
+              raise SystemExit("cloud-publish: macos was not uploaded")
+
+          pathlib.Path("/tmp/complete.json").write_text(json.dumps({"assets": completed}))
+          complete = subprocess.run(
+              [
+                  "curl", "-sS", "-w", "%{http_code}", "-o", "/tmp/complete-response.json",
+                  "-X", "POST", f"{api_url}/desktop/releases/{release_id}/complete",
+                  "-H", f"Authorization: Bearer {token}",
+                  "-H", "Content-Type: application/json",
+                  "-d", "@/tmp/complete.json",
+              ],
+              capture_output=True,
+              text=True,
+              check=False,
+          )
+          http = complete.stdout.strip()
+          if http != "200":
+              print("complete failed", http, file=sys.stderr)
+              print(pathlib.Path("/tmp/complete-response.json").read_text()[:2000], file=sys.stderr)
+              raise SystemExit(1)
+          print(f"cloud-publish ok version={version} platforms={[c['platform'] for c in completed]}")
+          PY
 
   publish:
     name: Publish Release
