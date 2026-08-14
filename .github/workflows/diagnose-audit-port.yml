@@ -1,0 +1,56 @@
+name: Diagnose Audit Port 30808
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diagnose:
+    name: Diagnose port 30808
+    runs-on: product-ci-linux
+    timeout-minutes: 5
+    steps:
+      - name: What is listening on 30808
+        run: |
+          echo "=== ss -tlnp port 30808 ==="
+          ss -tlnp 'sport = :30808' 2>/dev/null || ss -tlnp | grep 30808 || echo "(nothing via ss)"
+          echo ""
+          echo "=== lsof -i :30808 ==="
+          lsof -i :30808 2>/dev/null || echo "(lsof not available or nothing)"
+          echo ""
+          echo "=== netstat -tlnp | grep 30808 ==="
+          netstat -tlnp 2>/dev/null | grep 30808 || echo "(nothing via netstat)"
+
+      - name: Find uvicorn / gunicorn / security-audit processes
+        run: |
+          echo "=== ps aux | grep -E 'uvicorn|gunicorn|security.audit|audit.api' ==="
+          ps aux | grep -E 'uvicorn|gunicorn|security.audit|audit.api|audit_api' | grep -v grep || echo "(none found)"
+
+      - name: Docker / podman containers
+        run: |
+          echo "=== docker ps ==="
+          docker ps 2>/dev/null || echo "(docker not available or daemon not running)"
+          echo ""
+          echo "=== podman ps ==="
+          podman ps 2>/dev/null || echo "(podman not available)"
+
+      - name: Probe the service directly
+        env:
+          AUDIT_API_URL: http://192.168.86.47:30808
+        run: |
+          echo "=== GET /readyz ==="
+          curl -sv --max-time 5 "${AUDIT_API_URL}/readyz" 2>&1 || true
+          echo ""
+          echo "=== GET /livez ==="
+          curl -sv --max-time 5 "${AUDIT_API_URL}/livez" 2>&1 || true
+          echo ""
+          echo "=== GET /openapi.json (first 2000 chars) ==="
+          curl -s --max-time 5 "${AUDIT_API_URL}/openapi.json" 2>/dev/null | head -c 2000 || true
+
+      - name: Hostname and network
+        run: |
+          echo "=== hostname / IPs ==="
+          hostname
+          ip addr show 2>/dev/null | grep -E 'inet |UP' || ifconfig 2>/dev/null | grep -E 'inet |flags' || true
+          echo ""
+          echo "=== route to 192.168.86.47 ==="
+          ip route get 192.168.86.47 2>/dev/null || true
