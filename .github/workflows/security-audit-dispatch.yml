@@ -106,11 +106,20 @@ jobs:
           echo "Waiting for CI on ${REPO}@${HEAD_SHA} (excluding security-audit / wait-for-ci)"
           deadline=$((SECONDS + 5400))
           saw_relevant=0
+          # cancel-in-progress leaves cancelled siblings on the same SHA.
+          # Fail those only after a short grace in case a successor has not
+          # appeared yet (Foreman #312 / dpk-ci#234).
+          cancelled_grace=180
 
           while (( SECONDS < deadline )); do
             JSON="$(gh api --paginate \
               "repos/${REPO}/commits/${HEAD_SHA}/check-runs" \
-              --jq '[.check_runs[] | {name, status, conclusion}]')"
+              --jq '[.check_runs[] | {name, status, conclusion, started_at}]')"
+            JSON="$(printf '%s\n' "$JSON" | jq '
+              [ .[] | select(.name != "") ]
+              | group_by(.name)
+              | map(max_by(.started_at // ""))
+            ')"
 
             pending=0
             failed=0
@@ -132,6 +141,15 @@ jobs:
                 completed)
                   case "$conc" in
                     success|skipped|neutral) ;;
+                    cancelled)
+                      if (( SECONDS < cancelled_grace )); then
+                        pending=1
+                        echo "cancelled (grace): ${name}; waiting for a successor"
+                      else
+                        echo "::error::CI check failed: ${name} conclusion=${conc}"
+                        failed=1
+                      fi
+                      ;;
                     *)
                       echo "::error::CI check failed: ${name} conclusion=${conc}"
                       failed=1
