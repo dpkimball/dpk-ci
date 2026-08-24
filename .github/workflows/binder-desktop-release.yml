@@ -84,12 +84,12 @@ jobs:
         with:
           repository: ${{ github.repository }}
           ref: ${{ steps.meta.outputs.binder_ref }}
-          path: binder
+          path: binder-desktop
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - name: Record binder commit + sibling pins
         id: pins
-        working-directory: binder
+        working-directory: binder-desktop
         shell: bash
         env:
           TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
@@ -147,7 +147,7 @@ jobs:
         with:
           repository: ${{ github.repository }}
           ref: ${{ needs.prepare.outputs.binder_ref }}
-          path: binder
+          path: binder-desktop
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - uses: actions/checkout@v4
@@ -165,7 +165,7 @@ jobs:
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - name: Clean tree check
-        working-directory: binder
+        working-directory: binder-desktop
         shell: bash
         run: |
           set -euo pipefail
@@ -176,7 +176,7 @@ jobs:
           fi
 
       - name: Install plugins
-        working-directory: binder
+        working-directory: binder-desktop
         env:
           PLUGIN_CHECKOUT_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION }}
         shell: bash
@@ -189,12 +189,12 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: binder
+          workspaces: binder-desktop
           key: binder-release-aarch64-apple-darwin
           shared-key: binder-release
 
       - name: Build + package + smoke
-        working-directory: binder
+        working-directory: binder-desktop
         shell: bash
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -210,7 +210,7 @@ jobs:
           echo "ASSERT_TRIPLE=${RUST_TARGET_TRIPLE} host=${host}"
           case "$host" in aarch64-apple-darwin) ;; *) echo "bad host $host" >&2; exit 1 ;; esac
           cargo build --release -p binder-app --target "${RUST_TARGET_TRIPLE}"
-          export BIN_PATH="${GITHUB_WORKSPACE}/binder/target/${RUST_TARGET_TRIPLE}/release/binder"
+          export BIN_PATH="${GITHUB_WORKSPACE}/binder-desktop/target/${RUST_TARGET_TRIPLE}/release/binder"
           bash ci/package-macos.sh
           bash ci/smoke-macos.sh "$(cat "${OUT_DIR}/artifact-path.txt")"
 
@@ -229,7 +229,7 @@ jobs:
         with:
           repository: ${{ github.repository }}
           ref: ${{ needs.prepare.outputs.binder_ref }}
-          path: binder
+          path: binder-desktop
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - uses: actions/checkout@v4
@@ -247,7 +247,7 @@ jobs:
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - name: Clean tree check
-        working-directory: binder
+        working-directory: binder-desktop
         shell: bash
         run: |
           set -euo pipefail
@@ -258,7 +258,7 @@ jobs:
           fi
 
       - name: Install plugins
-        working-directory: binder
+        working-directory: binder-desktop
         env:
           PLUGIN_CHECKOUT_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION }}
         shell: bash
@@ -271,12 +271,12 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: binder
+          workspaces: binder-desktop
           key: binder-release-x86_64-pc-windows-msvc
           shared-key: binder-release
 
       - name: Build + package + smoke
-        working-directory: binder
+        working-directory: binder-desktop
         shell: powershell
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -288,7 +288,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $env:OUT_DIR | Out-Null
           $env:BINDER_BUILD_DATE_UTC = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
           cargo build --release -p binder-app --target $env:RUST_TARGET_TRIPLE
-          $env:BIN_PATH = Join-Path $env:GITHUB_WORKSPACE "binder/target/$($env:RUST_TARGET_TRIPLE)/release/binder.exe"
+          $env:BIN_PATH = Join-Path $env:GITHUB_WORKSPACE "binder-desktop/target/$($env:RUST_TARGET_TRIPLE)/release/binder.exe"
           & pwsh -File ci/package-windows.ps1
           $artifact = (Get-Content (Join-Path $env:OUT_DIR "artifact-path.txt") -Raw).Trim()
           & pwsh -File ci/smoke-windows.ps1 $artifact
@@ -308,7 +308,7 @@ jobs:
         with:
           repository: ${{ github.repository }}
           ref: ${{ needs.prepare.outputs.binder_ref }}
-          path: binder
+          path: binder-desktop
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - uses: actions/checkout@v4
@@ -326,7 +326,7 @@ jobs:
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - name: Clean tree check
-        working-directory: binder
+        working-directory: binder-desktop
         shell: bash
         run: |
           set -euo pipefail
@@ -337,7 +337,7 @@ jobs:
           fi
 
       - name: Install plugins
-        working-directory: binder
+        working-directory: binder-desktop
         env:
           PLUGIN_CHECKOUT_TOKEN: ${{ secrets.PAT_WORKFLOWGITACTION }}
         shell: bash
@@ -383,12 +383,12 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: binder
+          workspaces: binder-desktop
           key: binder-release-x86_64-unknown-linux-gnu
           shared-key: binder-release
 
       - name: Build + package + smoke
-        working-directory: binder
+        working-directory: binder-desktop
         shell: bash
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -401,7 +401,7 @@ jobs:
           mkdir -p "$OUT_DIR"
           export BINDER_BUILD_DATE_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           cargo build --release -p binder-app --target "${RUST_TARGET_TRIPLE}"
-          export BIN_PATH="${GITHUB_WORKSPACE}/binder/target/${RUST_TARGET_TRIPLE}/release/binder"
+          export BIN_PATH="${GITHUB_WORKSPACE}/binder-desktop/target/${RUST_TARGET_TRIPLE}/release/binder"
           bash ci/package-linux.sh
           bash ci/smoke-linux.sh "$(cat "${OUT_DIR}/artifact-path.txt")"
 

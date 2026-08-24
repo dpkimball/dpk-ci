@@ -25,6 +25,16 @@ on:
         required: false
         type: string
         default: ''
+      path_dep_repo_ref:
+        description: "git ref for path_dep_repo (empty = default branch)"
+        required: false
+        type: string
+        default: ''
+      path_dep_repo_2_ref:
+        description: "git ref for path_dep_repo_2 (empty = default branch)"
+        required: false
+        type: string
+        default: ''
       checkout_submodules:
         required: false
         type: boolean
@@ -59,18 +69,34 @@ jobs:
         with:
           path: ${{ inputs.project_name }}
 
-      - if: inputs.path_dep_repo != ''
+      - if: inputs.path_dep_repo != '' && inputs.path_dep_repo_ref == ''
         uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/${{ inputs.path_dep_repo }}
           path: ${{ inputs.path_dep_repo }}
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
-      - if: inputs.path_dep_repo_2 != ''
+      - if: inputs.path_dep_repo != '' && inputs.path_dep_repo_ref != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/${{ inputs.path_dep_repo }}
+          path: ${{ inputs.path_dep_repo }}
+          ref: ${{ inputs.path_dep_repo_ref }}
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - if: inputs.path_dep_repo_2 != '' && inputs.path_dep_repo_2_ref == ''
         uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/${{ inputs.path_dep_repo_2 }}
           path: ${{ inputs.path_dep_repo_2 }}
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - if: inputs.path_dep_repo_2 != '' && inputs.path_dep_repo_2_ref != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/${{ inputs.path_dep_repo_2 }}
+          path: ${{ inputs.path_dep_repo_2 }}
+          ref: ${{ inputs.path_dep_repo_2_ref }}
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - uses: actions/checkout@v4
