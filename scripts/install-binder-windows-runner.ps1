@@ -8,7 +8,7 @@
 #
 # Token (from a machine with gh, expires ~1h):
 #   gh auth switch -u dpkimball
-#   gh api -X POST repos/dpkimball/binder/actions/runners/registration-token --jq .token
+#   gh api -X POST repos/dpkimball/binder-desktop/actions/runners/registration-token --jq .token
 #
 # Then:
 #   $env:RUNNER_TOKEN = '<token>'
@@ -16,7 +16,7 @@
 
 $ErrorActionPreference = "Stop"
 $Version = "2.336.0"
-$InstallDir = Join-Path $env:USERPROFILE "CICD\binder"
+$InstallDir = Join-Path $env:USERPROFILE "CICD\binder-desktop"
 $Token = $env:RUNNER_TOKEN
 if (-not $Token) {
     Write-Error "Set RUNNER_TOKEN to a binder registration token (see script header)."
@@ -36,7 +36,7 @@ if (-not (Test-Path "config.cmd")) {
 
 if (-not (Test-Path ".runner")) {
     & .\config.cmd --unattended `
-        --url "https://github.com/dpkimball/binder" `
+        --url "https://github.com/dpkimball/binder-desktop" `
         --token $Token `
         --name $env:COMPUTERNAME `
         --labels product-ci-windows `
@@ -46,4 +46,4 @@ if (-not (Test-Path ".runner")) {
 
 & .\svc.cmd install
 & .\svc.cmd start
-Write-Host "Runner installed. Confirm: gh api repos/dpkimball/binder/actions/runners"
+Write-Host "Runner installed. Confirm: gh api repos/dpkimball/binder-desktop/actions/runners"
