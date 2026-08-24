@@ -151,6 +151,9 @@ jobs:
           workspaces: binder-desktop
           key: binder-desktop-matrix-${{ matrix.triple }}
           shared-key: binder-desktop-matrix
+          # GPUI release target/ is ~1.3GiB. macOS self-hosted cache upload
+          # stalls at 1GiB and cancels the job after tests already passed.
+          cache-targets: ${{ runner.os != 'macOS' }}
 
       - name: cargo build binder-app
         working-directory: binder-desktop
