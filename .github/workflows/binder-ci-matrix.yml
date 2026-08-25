@@ -145,15 +145,15 @@ jobs:
               ;;
           esac
 
+      # Skip rust-cache on macOS: saving ~1.3GiB target/ hung the runner, and a
+      # debug rebuild without target/ starved CPU so the runner lost its heartbeat.
       - name: Cache cargo
+        if: runner.os != 'macOS'
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: binder-desktop
           key: binder-desktop-matrix-${{ matrix.triple }}
           shared-key: binder-desktop-matrix
-          # GPUI release target/ is ~1.3GiB. macOS self-hosted cache upload
-          # stalls at 1GiB and cancels the job after tests already passed.
-          cache-targets: ${{ runner.os != 'macOS' }}
 
       - name: cargo build binder-app
         working-directory: binder-desktop
@@ -170,4 +170,9 @@ jobs:
         run: |
           set -euo pipefail
           # Lib/unit tests for the crate; binary GUI entry is not started by cargo test.
-          cargo test -p binder-app --target "${{ matrix.triple }}" -- --nocapture
+          # macOS: reuse the release artifacts from the previous step (no target cache).
+          extra=()
+          if [[ "${RUNNER_OS}" == macOS ]]; then
+            extra+=(--release)
+          fi
+          cargo test "${extra[@]}" -p binder-app --target "${{ matrix.triple }}" -- --nocapture
