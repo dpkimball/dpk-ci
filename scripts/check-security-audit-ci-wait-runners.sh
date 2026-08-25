@@ -15,7 +15,7 @@ set -euo pipefail
 # Keep in sync with codev/specs/security-audit-consumer-alignment.md inventory.
 REPOS=(
   bindb
-  dpk-sdk
+  binder-sdk
   dpk-build
   dpk-ci
   binder
@@ -35,7 +35,7 @@ REPOS=(
   image_ai
   foreman
   dpk2
-  dpk2-grpc
+  binder-server
   dpk-infra
   dpk-client
   dpk-workspace

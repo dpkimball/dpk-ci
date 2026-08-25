@@ -36,7 +36,7 @@ Observed: `dpk-build` PRs starved until `memoryai-2` (`ci-wait`) was registered 
 
 ## Canonical pattern (ALIGNED)
 
-Every **in-scope consumer** MUST match the bindb / dpk-sdk / dpk-build pilot:
+Every **in-scope consumer** MUST match the bindb / binder-sdk / dpk-build pilot:
 
 ### 1. Thin consumer workflow
 
@@ -98,10 +98,10 @@ Exit non-zero on any in-scope miss.
 
 ### Baseline (2026-08-04 scan)
 
-**ALIGNED (pilot):** `bindb`, `dpk-sdk`, `dpk-build`
+**ALIGNED (pilot):** `bindb`, `binder-sdk`, `dpk-build`
 
 **NEEDS_WORK (thin workflow, incomplete pools / runner input):**  
-`dpk-ci`, `binder`, `apple-health-binder`, `garmin-binder`, `weather-binder`, `memory-binder`, `story-binder`, `app-registry`, `workspace-host`, `text-decipher`, `image-decipher`, `video-decipher`, `audio_ai`, `video_ai`, `text_ai`, `image_ai`, `foreman`, `dpk2`, `dpk2-grpc`, `dpk-infra`, `dpk-client`, `dpk-workspace`, `pdp`, …
+`dpk-ci`, `binder`, `apple-health-binder`, `garmin-binder`, `weather-binder`, `memory-binder`, `story-binder`, `app-registry`, `workspace-host`, `text-decipher`, `image-decipher`, `video-decipher`, `audio_ai`, `video_ai`, `text_ai`, `image_ai`, `foreman`, `dpk2`, `binder-server`, `dpk-infra`, `dpk-client`, `dpk-workspace`, `pdp`, …
 
 **NEEDS_WORK (missing ci-wait and/or product-ci labeling):**  
 `resume-pipeline`, `dpk-agent`, …

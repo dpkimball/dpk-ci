@@ -8,7 +8,7 @@ dpk-build pilot + preflight checker tracked by #216 (shipped via #217; keep this
 | Repo | product-ci runners | ci-wait runners |
 |------|--------------------|-----------------|
 | bindb | memoryai | memoryai-2 |
-| dpk-sdk | memoryai | memoryai-2 |
+| binder-sdk | memoryai | memoryai-2 |
 | dpk-build | memoryai | memoryai-2 |
 
 Product CI workflows use `runs-on: product-ci`. Thin audit HTTP client passes
