@@ -35,7 +35,7 @@ REPOS=(
   image_ai
   foreman
   dpk2
-  dpk2-grpc
+  binder-server
   dpk-infra
   dpk-client
   dpk-workspace
