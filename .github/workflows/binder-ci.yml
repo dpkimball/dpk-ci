@@ -23,6 +23,9 @@ jobs:
     # Disjoint from Security Audit Wait (ci-wait) — dpk-ci#218 / #211
     runs-on: product-ci-linux
     timeout-minutes: 60
+    env:
+      # Override repo .cargo/config.toml DEV index (127.0.0.1:31127).
+      CARGO_REGISTRIES_DPK_INDEX: sparse+http://192.168.86.47:32492/api/v1/crates/
     steps:
       # product-ci reuses _work. Jobs that checkout at GITHUB_WORKSPACE root
       # leave Cargo.toml that makes sibling checkouts (dpk-build) look nested.
@@ -82,13 +85,14 @@ jobs:
         working-directory: binder-desktop
         env:
           BUILD_ROOT: ${{ github.workspace }}/dpk-build
-          CARGO_REGISTRIES_DPK_INDEX: sparse+http://192.168.86.47:32492/api/v1/crates/
 
   boundary-check:
     name: Boundary Check
     # Disjoint from Security Audit Wait (ci-wait) — dpk-ci#218 / #211
     runs-on: product-ci-linux
     timeout-minutes: 30
+    env:
+      CARGO_REGISTRIES_DPK_INDEX: sparse+http://192.168.86.47:32492/api/v1/crates/
     steps:
       - name: Reset self-hosted workspace
         shell: bash
