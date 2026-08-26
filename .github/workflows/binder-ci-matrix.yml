@@ -83,6 +83,12 @@ jobs:
           ref: ${{ inputs.bin_core_ref }}
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
+      - uses: actions/checkout@v4
+        with:
+          repository: dpkimball/dpk-build
+          path: dpk-build
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
       - name: Install plugins (stubs OK without PAT)
         working-directory: binder-desktop
         env:
@@ -161,6 +167,20 @@ jobs:
         uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@${{ github.workflow_sha }}
         with:
           cargo_url: ${{ secrets.PRIVATE_CARGO_URL }}
+
+      - name: Install dpk-build
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INSTALL_DIR: ${{ runner.temp }}/dpk-build-bin
+        run: |
+          set -euo pipefail
+          VERSION="$(cat binder-desktop/.dpk-build-version | tr -d '[:space:]')"
+          mkdir -p "$INSTALL_DIR"
+          DPKBUILD_VERSION="$VERSION" bash dpk-build/install.sh || \
+            echo "::warning::dpk-build install failed — falling back to bootstrap.sh"
+          echo "$INSTALL_DIR" >> "$GITHUB_PATH"
 
       - name: cargo build binder-app
         working-directory: binder-desktop

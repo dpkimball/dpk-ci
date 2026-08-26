@@ -76,9 +76,21 @@ jobs:
           components: rustfmt, clippy
 
       - name: Configure Cargo registry dpk
-        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@${{ github.workflow_sha }}
+        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
         with:
           cargo_url: ${{ secrets.PRIVATE_CARGO_URL }}
+
+      - name: Install dpk-build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INSTALL_DIR: ${{ runner.temp }}/dpk-build-bin
+        run: |
+          set -euo pipefail
+          VERSION="$(cat binder-desktop/.dpk-build-version | tr -d '[:space:]')"
+          mkdir -p "$INSTALL_DIR"
+          DPKBUILD_VERSION="$VERSION" bash dpk-build/install.sh || \
+            echo "::warning::dpk-build install failed — falling back to bootstrap.sh"
+          echo "$INSTALL_DIR" >> "$GITHUB_PATH"
 
       - name: cargo fmt
         run: cargo fmt -- --check
@@ -150,7 +162,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Configure Cargo registry dpk
-        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@${{ github.workflow_sha }}
+        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
         with:
           cargo_url: ${{ secrets.PRIVATE_CARGO_URL }}
 
