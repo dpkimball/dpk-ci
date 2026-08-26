@@ -82,6 +82,7 @@ jobs:
         working-directory: binder-desktop
         env:
           BUILD_ROOT: ${{ github.workspace }}/dpk-build
+          CARGO_REGISTRIES_DPK_INDEX: sparse+http://192.168.86.47:32492/api/v1/crates/
 
   boundary-check:
     name: Boundary Check
