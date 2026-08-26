@@ -35,7 +35,7 @@ The `dpk-ci` repository provides comprehensive reusable GitHub Actions workflows
 
 ### 1. `test-build-publish-python-package.yml`
 
-**Comprehensive workflow** for Python packages that combines testing, building, and publishing in one reusable workflow. Perfect for `dpk-client`, `keepsake-services`, and other Python packages.
+**Comprehensive workflow** for Python packages that combines testing, building, and publishing in one reusable workflow. Perfect for `binder-client` (PyPI package `dpk-client`), `binder-sdk`, and other Python packages.
 
 **Usage:**
 ```yaml
@@ -221,10 +221,10 @@ jobs:
 
 ## Examples
 
-### Python Package Example (dpk-client)
+### Python Package Example (binder-client)
 
 ```yaml
-name: DPK Client - Test and Build
+name: Binder Client - Test and Build
 
 on:
   push:

@@ -84,7 +84,7 @@ on:
 
       # Vendored dependency support (optional — for repos that require a pre-build checkout + vendor step)
       extra_checkout_repo:
-        description: 'Extra private repo to checkout before building (e.g. dpkimball/dpk-client)'
+        description: 'Extra private repo to checkout before building (e.g. dpkimball/binder-client)'
         required: false
         type: string
         default: ''

@@ -37,7 +37,7 @@ REPOS=(
   dpk2
   binder-server
   dpk-infra
-  dpk-client
+  binder-client
   dpk-workspace
   resume-pipeline
   pdp

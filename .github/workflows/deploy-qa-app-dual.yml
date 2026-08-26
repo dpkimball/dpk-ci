@@ -15,7 +15,7 @@ name: Deploy QA App Dual (Reusable)
 #         backend_chart_path: charts/foreman/values-qa.yaml
 #         frontend_chart_path: charts/foreman-frontend/values-qa.yaml
 #         prestart_chart_path: charts/foreman-prestart/values-qa.yaml
-#         extra_checkout_repo: dpkimball/dpk-client
+#         extra_checkout_repo: dpkimball/binder-client
 #         vendor_script: bash scripts/vendor_dpk_client.sh
 #       secrets: inherit
 
