@@ -131,7 +131,7 @@ FROM ${BASE_IMAGE} AS base-stage
 
 All Keepsake repos can use comprehensive reusable workflows via `workflow_call`:
 
-**For Python Packages** (like `dpk-client`, `keepsake-services`):
+**For Python Packages** (like `binder-client` / PyPI `dpk-client`, `binder-sdk`):
 ```yaml
 jobs:
   ci:

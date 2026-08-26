@@ -42,7 +42,7 @@ Local `make b` remains the engineer loop for many repos. Passing `make b` does *
 |--|--|
 | **Reusable** | `.github/workflows/test-build-publish-python-package.yml` |
 | **Artifact** | Wheel → QA private PyPI |
-| **Typical members** | `audio_ai`, `text_ai`, `video_ai`, `image_ai`, `keepsake-services`, `dpk-client` |
+| **Typical members** | `audio_ai`, `text_ai`, `video_ai`, `image_ai`, `binder-sdk`, `binder-client` (PyPI `dpk-client`) |
 | **Not ready yet** | `keepsake-resume` (no GitHub remote / no workflows) |
 
 ### Adoption checklist (Library)
@@ -174,7 +174,7 @@ Do **not** paste the old ~170-line dispatch/wait script into app repos. Do **not
 
 | Profile | On platform | Migrating / pilot | Blocked / exception |
 |---------|-------------|-------------------|---------------------|
-| Library | AI libs, keepsake-services, dpk-client | keepsake-resume (after remote) | — |
+| Library | AI libs, binder-sdk, binder-client | keepsake-resume (after remote) | — |
 | Service | decipher ×3, resume-pipeline, dpk-agent, keepsake-image-sd | keepsake-media → app-registry, workspace-host | umbrella repo-dashboard, e2e-tests |
 | DualApp | keepsake, foreman | — | — |
 

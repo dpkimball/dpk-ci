@@ -1,14 +1,14 @@
 name: Test, Build, and Publish Python Package (Reusable)
 
 # Reusable workflow for testing, building, and publishing Python packages
-# Based on story-runner CI pattern - works for dpk-client, keepsake-services, etc.
+# Based on story-runner CI pattern - works for binder-client (PyPI dpk-client), binder-sdk, etc.
 
 on:
   workflow_call:
     inputs:
       # Package configuration
       package_name:
-        description: 'Name of the package (e.g., dpk-client, keepsake-services)'
+        description: 'Name of the package (e.g., dpk-client, binder-sdk)'
         required: true
         type: string
       coverage_package_name:

@@ -20,7 +20,7 @@ Thin dispatch present but missing dedicated `ci-wait` and/or `runner: product-ci
 in the consumer workflow (and/or still sharing one runner for both labels).
 Tracked by fleet epic #218.
 
-- dpk-ci, binders, deciphers, `*_ai`, foreman, dpk2*, dpk-infra, dpk-client,
+- dpk-ci, binders, deciphers, `*_ai`, foreman, dpk2*, dpk-infra, binder-client,
   dpk-workspace, pdp, resume-pipeline, dpk-agent, …
 
 ## Preflight (full ALIGNED)
