@@ -1,9 +1,10 @@
 name: Binder CI (Reusable)
 
 # Reusable workflow for the binder-desktop workspace (24-crate native desktop app).
-# Two jobs:
-#   test          - cargo fmt --check + CI=true make b (clippy --workspace + cargo test --all + cargo build --release --workspace)
+# Three jobs:
+#   test           - cargo fmt --check + CI=true make b (clippy --workspace + cargo test --all + cargo build --release --workspace)
 #   boundary-check - cargo xtask boundary-check for each installed plugin
+#   publish-private - publish plugin boundary crates to Kellnr (master push only)
 
 on:
   workflow_call:
@@ -17,6 +18,8 @@ on:
       PAT_WORKFLOWGITACTION:
         required: false
       PRIVATE_CARGO_URL:
+        required: false
+      CARGO_REGISTRIES_DPK_TOKEN:
         required: false
 
 jobs:
@@ -190,3 +193,76 @@ jobs:
         if: hashFiles('weather-binder/Cargo.toml') != ''
         working-directory: binder-desktop
         run: cargo xtask boundary-check --app weather-binder --manifest-path ../weather-binder/Cargo.toml
+
+  publish-private:
+    name: Publish to Kellnr
+    needs: [test]
+    if: >
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
+    runs-on: product-ci-linux
+    timeout-minutes: 30
+    steps:
+      - name: Reset self-hosted workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          find "${GITHUB_WORKSPACE}" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+
+      - uses: actions/checkout@v4
+        with:
+          path: binder-desktop
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/bindb
+          path: bindb
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/binder-core
+          path: binder-core
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Configure Cargo registry dpk
+        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
+        with:
+          cargo_url: ${{ secrets.PRIVATE_CARGO_URL }}
+
+      - name: Publish plugin boundary crates to Kellnr
+        working-directory: binder-desktop
+        env:
+          CARGO_REGISTRIES_DPK_TOKEN: ${{ secrets.CARGO_REGISTRIES_DPK_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CARGO_REGISTRIES_DPK_TOKEN:-}" ]; then
+            echo "CARGO_REGISTRIES_DPK_TOKEN unset — skip Kellnr publish"
+            exit 0
+          fi
+          # Publish in dependency order: shim and services first, then dependents
+          crates=(
+            binder-core-shim
+            binder-services
+            binder-sdk
+            binder-events
+          )
+          for crate in "${crates[@]}"; do
+            echo "::group::publish $crate"
+            output=$(cargo publish --registry dpk -p "$crate" --allow-dirty 2>&1) && rc=0 || rc=$?
+            if [[ $rc -ne 0 ]]; then
+              if echo "$output" | grep -qiE 'already exists|previously uploaded|duplicate version'; then
+                echo "⚠️  $crate already on Kellnr — skipping"
+              else
+                echo "$output" >&2
+                echo "::endgroup::"
+                exit 1
+              fi
+            else
+              echo "$output"
+              echo "✅ published $crate"
+            fi
+            echo "::endgroup::"
+          done
