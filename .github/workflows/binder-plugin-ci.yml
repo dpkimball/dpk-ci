@@ -1,10 +1,8 @@
 name: Binder Plugin CI (Reusable)
 
-# Reusable workflow for binder plugin repos (apple-health-binder, garmin-binder,
-# memory-binder, story-binder, weather-binder).
-# Each plugin has path deps on binder-desktop/crates/binder-core and binder-desktop/crates/binder-sdk only.
-# Checks out the plugin + binder-desktop workspace + dpk-build, then runs
-# cargo fmt --check and CI=true make b (lint → test → build).
+# Thin wrapper around rust-library-ci.yml (the Cargo analog of
+# test-build-publish-python-package.yml). Existing plugin callers keep this
+# filename; new callers should use rust-library-ci.yml directly.
 
 on:
   workflow_call:
@@ -12,38 +10,28 @@ on:
       project_name:
         required: true
         type: string
+      run_publish:
+        required: false
+        type: boolean
+        default: true
+      cargo_url:
+        required: false
+        type: string
+        default: ''
     secrets:
       PAT_WORKFLOWGITACTION:
         required: false
+      PRIVATE_CARGO_URL:
+        required: false
+      CARGO_REGISTRIES_DPK_TOKEN:
+        required: false
 
 jobs:
-  test:
-    name: Test
-    runs-on: self-hosted
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: ${{ inputs.project_name }}
-
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ github.repository_owner }}/binder-desktop
-          path: binder-desktop
-          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
-
-      - uses: actions/checkout@v4
-        with:
-          repository: dpkimball/dpk-build
-          path: dpk-build
-          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
-
-      - name: cargo fmt
-        run: cargo fmt -- --check
-        working-directory: ${{ inputs.project_name }}
-
-      - name: make b
-        run: CI=true make b
-        working-directory: ${{ inputs.project_name }}
-        env:
-          BUILD_ROOT: ${{ github.workspace }}/dpk-build
+  ci:
+    uses: dpkimball/dpk-ci/.github/workflows/rust-library-ci.yml@${{ github.workflow_sha }}
+    with:
+      project_name: ${{ inputs.project_name }}
+      run_publish: ${{ inputs.run_publish }}
+      cargo_url: ${{ inputs.cargo_url }}
+      runner: self-hosted
+    secrets: inherit

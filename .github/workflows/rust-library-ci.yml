@@ -1,15 +1,10 @@
 name: Rust Library CI (Reusable)
 
-# Reusable workflow for Rust library repos using the dpk-build CLI pipeline.
-# Runs: cargo fmt --check, then CI=true make b (lint → test → build).
-#
-# Inputs:
-#   project_name        - repo name; used as checkout path and working directory
-#   path_dep_repo       - optional first Cargo path-dep repo to co-checkout
-#   path_dep_repo_2     - optional second Cargo path-dep repo to co-checkout
-#   checkout_submodules - set true to init git submodules after main checkout
-#   runner              - self-hosted label (prefer product-ci so Wait for CI
-#                         on ci-wait cannot share this pool — see issue #211)
+# Cargo analog of test-build-publish-python-package.yml.
+# Callers: uses this workflow @master + secrets: inherit. No per-repo publish job.
+# Index: configure-cargo-registry@master + secrets.PRIVATE_CARGO_URL
+#   (same as configure-pypi-for-uv@master + PRIVATE_PYPI_URL).
+# Publish to Kellnr on push to master/main (same gate as publish-private).
 
 on:
   workflow_call:
@@ -44,8 +39,22 @@ on:
         required: false
         type: string
         default: "self-hosted"
+      run_publish:
+        description: "Publish to Kellnr on push to master/main (default true; PRs skip via github.ref)"
+        required: false
+        type: boolean
+        default: true
+      cargo_url:
+        description: "Kellnr base URL; empty uses secrets.PRIVATE_CARGO_URL"
+        required: false
+        type: string
+        default: ''
     secrets:
       PAT_WORKFLOWGITACTION:
+        required: false
+      PRIVATE_CARGO_URL:
+        required: false
+      CARGO_REGISTRIES_DPK_TOKEN:
         required: false
 
 jobs:
@@ -54,9 +63,6 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     steps:
-      # Always pass PAT so private sibling submodules (e.g. dpk-client) authenticate.
-      # Bare `git submodule update` after unauthenticated checkout fails with
-      # "could not read Username for 'https://github.com'" (dpk-ci#219).
       - uses: actions/checkout@v4
         if: ${{ inputs.checkout_submodules }}
         with:
@@ -105,6 +111,11 @@ jobs:
           path: dpk-build
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
+      - name: Configure Cargo registry dpk
+        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
+        with:
+          cargo_url: ${{ inputs.cargo_url != '' && inputs.cargo_url || secrets.PRIVATE_CARGO_URL }}
+
       - name: cargo fmt
         run: cargo fmt -- --check
         working-directory: ${{ inputs.project_name }}
@@ -114,3 +125,41 @@ jobs:
         working-directory: ${{ inputs.project_name }}
         env:
           BUILD_ROOT: ${{ github.workspace }}/dpk-build
+
+  publish-private:
+    name: Publish to Kellnr
+    needs: [test]
+    if: >
+      inputs.run_publish &&
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: dpkimball/dpk-build
+          path: dpk-build
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - name: Configure Cargo registry dpk
+        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
+        with:
+          cargo_url: ${{ inputs.cargo_url != '' && inputs.cargo_url || secrets.PRIVATE_CARGO_URL }}
+
+      - name: Publish crate to registry dpk
+        env:
+          BUILD_ROOT: ${{ github.workspace }}/dpk-build
+          CARGO_REGISTRY: dpk
+          PUBLISH_CRATE: "true"
+          CARGO_REGISTRIES_DPK_TOKEN: ${{ secrets.CARGO_REGISTRIES_DPK_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CARGO_REGISTRIES_DPK_TOKEN:-}" ]; then
+            echo "CARGO_REGISTRIES_DPK_TOKEN unset — skip Kellnr publish"
+            exit 0
+          fi
+          chmod +x "$BUILD_ROOT/rust/build-crate.sh"
+          "$BUILD_ROOT/rust/build-crate.sh"
