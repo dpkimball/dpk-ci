@@ -9,12 +9,14 @@ on:
   workflow_call:
     inputs:
       bin_core_ref:
-        description: "git ref for dpkimball/bin-core (empty = default branch)"
+        description: "git ref for dpkimball/binder-core (empty = default branch)"
         required: false
         type: string
         default: ""
     secrets:
       PAT_WORKFLOWGITACTION:
+        required: false
+      PRIVATE_CARGO_URL:
         required: false
 
 jobs:
@@ -45,15 +47,15 @@ jobs:
       - uses: actions/checkout@v4
         if: ${{ inputs.bin_core_ref == '' }}
         with:
-          repository: ${{ github.repository_owner }}/bin-core
-          path: bin-core
+          repository: ${{ github.repository_owner }}/binder-core
+          path: binder-core
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - uses: actions/checkout@v4
         if: ${{ inputs.bin_core_ref != '' }}
         with:
-          repository: ${{ github.repository_owner }}/bin-core
-          path: bin-core
+          repository: ${{ github.repository_owner }}/binder-core
+          path: binder-core
           ref: ${{ inputs.bin_core_ref }}
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
@@ -72,6 +74,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+
+      - name: Configure Cargo registry dpk
+        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@${{ github.workflow_sha }}
+        with:
+          cargo_url: ${{ secrets.PRIVATE_CARGO_URL }}
 
       - name: cargo fmt
         run: cargo fmt -- --check
@@ -108,15 +115,15 @@ jobs:
       - uses: actions/checkout@v4
         if: ${{ inputs.bin_core_ref == '' }}
         with:
-          repository: ${{ github.repository_owner }}/bin-core
-          path: bin-core
+          repository: ${{ github.repository_owner }}/binder-core
+          path: binder-core
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - uses: actions/checkout@v4
         if: ${{ inputs.bin_core_ref != '' }}
         with:
-          repository: ${{ github.repository_owner }}/bin-core
-          path: bin-core
+          repository: ${{ github.repository_owner }}/binder-core
+          path: binder-core
           ref: ${{ inputs.bin_core_ref }}
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
@@ -141,6 +148,11 @@ jobs:
         run: bash ci/install-plugins.sh
 
       - uses: dtolnay/rust-toolchain@stable
+
+      - name: Configure Cargo registry dpk
+        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@${{ github.workflow_sha }}
+        with:
+          cargo_url: ${{ secrets.PRIVATE_CARGO_URL }}
 
       - name: boundary-check story-binder
         if: hashFiles('story-binder/Cargo.toml') != ''
