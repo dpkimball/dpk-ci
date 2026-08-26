@@ -53,6 +53,8 @@ on:
     secrets:
       PAT_WORKFLOWGITACTION:
         required: false
+      PRIVATE_CARGO_URL:
+        required: false
       CARGO_REGISTRIES_DPK_TOKEN:
         required: false
 
@@ -61,8 +63,6 @@ jobs:
     name: Test
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
-    env:
-      CARGO_REGISTRIES_DPK_INDEX: sparse+http://192.168.86.47:32492/api/v1/crates/
     steps:
       # Always pass PAT so private sibling submodules (e.g. dpk-client) authenticate.
       # Bare `git submodule update` after unauthenticated checkout fails with
@@ -115,6 +115,11 @@ jobs:
           path: dpk-build
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
+      - name: Configure Cargo registry dpk
+        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@${{ github.workflow_sha }}
+        with:
+          cargo_url: ${{ secrets.PRIVATE_CARGO_URL }}
+
       - name: cargo fmt
         run: cargo fmt -- --check
         working-directory: ${{ inputs.project_name }}
@@ -140,22 +145,21 @@ jobs:
           path: dpk-build
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
+      - name: Configure Cargo registry dpk
+        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@${{ github.workflow_sha }}
+        with:
+          cargo_url: ${{ secrets.PRIVATE_CARGO_URL }}
+
       - name: Publish crate to registry dpk
         env:
           BUILD_ROOT: ${{ github.workspace }}/dpk-build
           CARGO_REGISTRY: dpk
           PUBLISH_CRATE: "true"
-          CARGO_REGISTRIES_DPK_INDEX: sparse+http://192.168.86.47:32492/api/v1/crates/
           CARGO_REGISTRIES_DPK_TOKEN: ${{ secrets.CARGO_REGISTRIES_DPK_TOKEN }}
         run: |
           set -euo pipefail
           if [ -z "${CARGO_REGISTRIES_DPK_TOKEN:-}" ]; then
             echo "CARGO_REGISTRIES_DPK_TOKEN unset — skip Kellnr publish"
-            exit 0
-          fi
-          HEALTH_URL="http://192.168.86.47:32492/api/v1/health"
-          if ! curl -fsS -m 5 "$HEALTH_URL" | grep -q OK; then
-            echo "Kellnr not reachable at $HEALTH_URL — skip"
             exit 0
           fi
           chmod +x "$BUILD_ROOT/rust/build-crate.sh"
