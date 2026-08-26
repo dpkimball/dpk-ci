@@ -164,7 +164,7 @@ jobs:
           shared-key: binder-desktop-matrix
 
       - name: Configure Cargo registry dpk
-        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@${{ github.workflow_sha }}
+        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
         with:
           cargo_url: ${{ secrets.PRIVATE_CARGO_URL }}
 

@@ -1,9 +1,9 @@
 name: Rust Library CI (Reusable)
 
 # Cargo analog of test-build-publish-python-package.yml.
-# Callers: uses this workflow + secrets: inherit. No per-repo publish job.
-# Index: configure-cargo-registry + secrets.PRIVATE_CARGO_URL
-#   (same role as configure-pypi-for-uv + PRIVATE_PYPI_URL).
+# Callers: uses this workflow @master + secrets: inherit. No per-repo publish job.
+# Index: configure-cargo-registry@master + secrets.PRIVATE_CARGO_URL
+#   (same as configure-pypi-for-uv@master + PRIVATE_PYPI_URL).
 # Publish to Kellnr on push to master/main (same gate as publish-private).
 
 on:
@@ -112,7 +112,7 @@ jobs:
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - name: Configure Cargo registry dpk
-        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@${{ github.workflow_sha }}
+        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
         with:
           cargo_url: ${{ inputs.cargo_url != '' && inputs.cargo_url || secrets.PRIVATE_CARGO_URL }}
 
@@ -145,7 +145,7 @@ jobs:
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - name: Configure Cargo registry dpk
-        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@${{ github.workflow_sha }}
+        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
         with:
           cargo_url: ${{ inputs.cargo_url != '' && inputs.cargo_url || secrets.PRIVATE_CARGO_URL }}
 
