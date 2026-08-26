@@ -1,0 +1,73 @@
+name: Validate PR Body (Reusable)
+
+# Enforces issue linkage and required sections in every PR body.
+# Ensures every PR traces back to a GitHub issue — giving agents and humans
+# an audit trail from issue → PR → merge.
+#
+# Consumer usage (on pull_request / pull_request_target):
+#   validate-pr:
+#     uses: dpkimball/dpk-ci/.github/workflows/validate-pr-body.yml@<SHA>
+#     with:
+#       pr_body:  ${{ github.event.pull_request.body }}
+#       labels:   ${{ toJSON(github.event.pull_request.labels.*.name) }}
+#
+# Skip for trivial PRs by adding the label: skip-pr-validation
+
+on:
+  workflow_call:
+    inputs:
+      pr_body:
+        description: "Full PR body text (github.event.pull_request.body)"
+        required: true
+        type: string
+      labels:
+        description: "JSON array of label names (toJSON(github.event.pull_request.labels.*.name))"
+        required: false
+        type: string
+        default: "[]"
+      skip_label:
+        description: "Label name that bypasses all checks"
+        required: false
+        type: string
+        default: "skip-pr-validation"
+
+jobs:
+  validate:
+    name: PR body — issue linkage + required sections
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate
+        env:
+          PR_BODY: ${{ inputs.pr_body }}
+          LABELS: ${{ inputs.labels }}
+          SKIP_LABEL: ${{ inputs.skip_label }}
+        run: |
+          # Skip if the bypass label is present
+          if echo "$LABELS" | grep -q "\"$SKIP_LABEL\""; then
+            echo "Label '$SKIP_LABEL' found — skipping PR body validation."
+            exit 0
+          fi
+
+          FAILED=0
+
+          # Issue linkage: Closes/Fixes/Resolves/Implements #N
+          if ! printf '%s' "$PR_BODY" | grep -qE '(Closes|Fixes|Resolves|Implements) #[0-9]+'; then
+            echo "::error::PR body must contain an issue link — one of: 'Closes #N', 'Fixes #N', 'Resolves #N', or 'Implements #N'"
+            FAILED=1
+          fi
+
+          # Required sections
+          for section in "## Summary" "## Issue" "## Test plan"; do
+            if ! printf '%s' "$PR_BODY" | grep -qF "$section"; then
+              echo "::error::PR body is missing required section: $section"
+              FAILED=1
+            fi
+          done
+
+          if [ "$FAILED" -eq 1 ]; then
+            echo ""
+            echo "See .github/PR_CHECKLIST.md and the canonical PR template for the required format."
+            exit 1
+          fi
+
+          echo "PR body validation passed."
