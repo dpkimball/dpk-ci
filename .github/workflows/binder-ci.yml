@@ -166,6 +166,12 @@ jobs:
         with:
           cargo_url: ${{ secrets.PRIVATE_CARGO_URL }}
 
+      - name: Build xtask (force fresh compile)
+        working-directory: binder-desktop
+        run: |
+          find tools/xtask/src -name '*.rs' -exec touch {} +
+          cargo build -p xtask
+
       - name: boundary-check story-binder
         if: hashFiles('story-binder/Cargo.toml') != ''
         working-directory: binder-desktop

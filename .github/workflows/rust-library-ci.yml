@@ -136,7 +136,15 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     steps:
+      # cargo package verify needs submodule files (binder-server protos).
       - uses: actions/checkout@v4
+        if: ${{ inputs.checkout_submodules }}
+        with:
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+          submodules: recursive
+
+      - uses: actions/checkout@v4
+        if: ${{ !inputs.checkout_submodules }}
 
       - uses: actions/checkout@v4
         with:
