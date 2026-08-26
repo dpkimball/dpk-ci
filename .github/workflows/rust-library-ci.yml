@@ -2,6 +2,7 @@ name: Rust Library CI (Reusable)
 
 # Reusable workflow for Rust library repos using the dpk-build CLI pipeline.
 # Runs: cargo fmt --check, then CI=true make b (lint → test → build).
+# Master pushes also publish to QA Kellnr (registry dpk) after tests.
 #
 # Inputs:
 #   project_name        - repo name; used as checkout path and working directory
@@ -44,8 +45,15 @@ on:
         required: false
         type: string
         default: "self-hosted"
+      publish_kellnr:
+        description: "Publish to QA Kellnr after tests (set true on push to master)"
+        required: false
+        type: boolean
+        default: false
     secrets:
       PAT_WORKFLOWGITACTION:
+        required: false
+      CARGO_REGISTRIES_DPK_TOKEN:
         required: false
 
 jobs:
@@ -114,3 +122,40 @@ jobs:
         working-directory: ${{ inputs.project_name }}
         env:
           BUILD_ROOT: ${{ github.workspace }}/dpk-build
+          CARGO_REGISTRIES_DPK_INDEX: sparse+http://192.168.86.47:32492/api/v1/crates/
+
+  publish-kellnr:
+    name: Publish to Kellnr
+    needs: [test]
+    if: inputs.publish_kellnr
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: dpkimball/dpk-build
+          path: dpk-build
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - name: Publish crate to registry dpk
+        env:
+          BUILD_ROOT: ${{ github.workspace }}/dpk-build
+          CARGO_REGISTRY: dpk
+          PUBLISH_CRATE: "true"
+          CARGO_REGISTRIES_DPK_INDEX: sparse+http://192.168.86.47:32492/api/v1/crates/
+          CARGO_REGISTRIES_DPK_TOKEN: ${{ secrets.CARGO_REGISTRIES_DPK_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CARGO_REGISTRIES_DPK_TOKEN:-}" ]; then
+            echo "CARGO_REGISTRIES_DPK_TOKEN unset — skip Kellnr publish"
+            exit 0
+          fi
+          HEALTH_URL="http://192.168.86.47:32492/api/v1/health"
+          if ! curl -fsS -m 5 "$HEALTH_URL" | grep -q OK; then
+            echo "Kellnr not reachable at $HEALTH_URL — skip"
+            exit 0
+          fi
+          chmod +x "$BUILD_ROOT/rust/build-crate.sh"
+          "$BUILD_ROOT/rust/build-crate.sh"
