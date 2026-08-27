@@ -75,14 +75,6 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: binder-desktop
-          shared-key: binder-desktop-ci
-          # binder-core is a path dep; its Cargo.toml hash busts the cache when deps change.
-          key: binder-core-${{ hashFiles('binder-core/Cargo.toml') }}
-
       - name: Configure Cargo registry dpk
         uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
         with:
@@ -168,13 +160,6 @@ jobs:
         run: bash ci/install-plugins.sh
 
       - uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: binder-desktop
-          shared-key: binder-desktop-ci
-          key: binder-core-${{ hashFiles('binder-core/Cargo.toml') }}
 
       - name: Configure Cargo registry dpk
         uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
