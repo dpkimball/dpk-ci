@@ -26,6 +26,15 @@ jobs:
     runs-on: product-ci-linux
     timeout-minutes: 60
     steps:
+      # Persist target/ across runs on the self-hosted runner's local disk.
+      # RUNNER_TEMP is outside GITHUB_WORKSPACE so it survives the reset below.
+      - name: Stash target cache
+        shell: bash
+        run: |
+          if [ -d "${GITHUB_WORKSPACE}/binder-desktop/target" ]; then
+            mv "${GITHUB_WORKSPACE}/binder-desktop/target" "${RUNNER_TEMP}/binder-target"
+          fi
+
       # product-ci reuses _work. Jobs that checkout at GITHUB_WORKSPACE root
       # leave Cargo.toml that makes sibling checkouts (dpk-build) look nested.
       - name: Reset self-hosted workspace
@@ -37,6 +46,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: binder-desktop
+
+      - name: Restore target cache
+        shell: bash
+        run: |
+          if [ -d "${RUNNER_TEMP}/binder-target" ]; then
+            mv "${RUNNER_TEMP}/binder-target" "${GITHUB_WORKSPACE}/binder-desktop/target"
+          fi
 
       - uses: actions/checkout@v4
         with:
@@ -75,14 +91,6 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: binder-desktop
-          shared-key: binder-desktop-ci
-          # binder-core is a path dep; its Cargo.toml hash busts the cache when deps change.
-          key: binder-core-${{ hashFiles('binder-core/Cargo.toml') }}
-
       - name: Configure Cargo registry dpk
         uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
         with:
@@ -116,6 +124,13 @@ jobs:
     runs-on: product-ci-linux
     timeout-minutes: 30
     steps:
+      - name: Stash target cache
+        shell: bash
+        run: |
+          if [ -d "${GITHUB_WORKSPACE}/binder-desktop/target" ]; then
+            mv "${GITHUB_WORKSPACE}/binder-desktop/target" "${RUNNER_TEMP}/binder-target-bc"
+          fi
+
       - name: Reset self-hosted workspace
         shell: bash
         run: |
@@ -125,6 +140,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: binder-desktop
+
+      - name: Restore target cache
+        shell: bash
+        run: |
+          if [ -d "${RUNNER_TEMP}/binder-target-bc" ]; then
+            mv "${RUNNER_TEMP}/binder-target-bc" "${GITHUB_WORKSPACE}/binder-desktop/target"
+          fi
 
       - uses: actions/checkout@v4
         with:
@@ -168,13 +190,6 @@ jobs:
         run: bash ci/install-plugins.sh
 
       - uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: binder-desktop
-          shared-key: binder-desktop-ci
-          key: binder-core-${{ hashFiles('binder-core/Cargo.toml') }}
 
       - name: Configure Cargo registry dpk
         uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
