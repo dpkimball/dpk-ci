@@ -1,6 +1,9 @@
 name: Rust Library CI (Reusable)
 
-# Cargo analog of test-build-publish-python-package.yml.
+# Cargo analog of test-build-publish-python-package.yml for Kellnr publish.
+# Test job: rust-toolchain (self-hosted PATH) then CI=true make b — same contract
+# as local crates (lint/test/build). Do not add a separate cargo fmt step;
+# rustfmt --check belongs in dpk-build rust lint (Python: ruff format --check).
 # Callers: uses this workflow @master + secrets: inherit. No per-repo publish job.
 # Index: configure-cargo-registry@master + secrets.PRIVATE_CARGO_URL
 #   (same as configure-pypi-for-uv@master + PRIVATE_PYPI_URL).
@@ -111,22 +114,15 @@ jobs:
           path: dpk-build
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
-      # Self-hosted systemd PATH often omits ~/.cargo/bin (`cargo: command not found`).
+      # Self-hosted systemd PATH often omits ~/.cargo/bin. Same toolchain step as binder-ci.
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-
-      - name: Put cargo on PATH
-        run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Configure Cargo registry dpk
         uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
         with:
           cargo_url: ${{ inputs.cargo_url != '' && inputs.cargo_url || secrets.PRIVATE_CARGO_URL }}
-
-      - name: cargo fmt
-        run: cargo fmt -- --check
-        working-directory: ${{ inputs.project_name }}
 
       - name: make b
         run: CI=true make b
@@ -163,9 +159,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-
-      - name: Put cargo on PATH
-        run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Configure Cargo registry dpk
         uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
