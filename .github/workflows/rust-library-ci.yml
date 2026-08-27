@@ -111,6 +111,14 @@ jobs:
           path: dpk-build
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
+      # Self-hosted systemd PATH often omits ~/.cargo/bin (`cargo: command not found`).
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Put cargo on PATH
+        run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
       - name: Configure Cargo registry dpk
         uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
         with:
@@ -151,6 +159,13 @@ jobs:
           repository: dpkimball/dpk-build
           path: dpk-build
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Put cargo on PATH
+        run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Configure Cargo registry dpk
         uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
