@@ -40,3 +40,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --no-install-project --frozen
 
 ENV PYTHONPATH=/app
+
+# Drop privileges — downstream Dockerfiles can switch back to root if needed.
+RUN useradd --create-home --uid 1000 --shell /bin/sh appuser \
+    && chown -R appuser:appuser /app
+USER appuser
