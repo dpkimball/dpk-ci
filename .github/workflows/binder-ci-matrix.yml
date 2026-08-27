@@ -153,16 +153,6 @@ jobs:
               ;;
           esac
 
-      # Skip rust-cache on macOS: saving ~1.3GiB target/ hung the runner, and a
-      # debug rebuild without target/ starved CPU so the runner lost its heartbeat.
-      - name: Cache cargo
-        if: runner.os != 'macOS'
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: binder-desktop
-          key: binder-desktop-matrix-${{ matrix.triple }}
-          shared-key: binder-desktop-matrix
-
       - name: Configure Cargo registry dpk
         uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
         with:
