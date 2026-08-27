@@ -56,6 +56,11 @@ ENV PYTHONPATH=/app
 # This can be overridden at runtime via environment variables
 ENV DAGSTER_HOME=/tmp/dagster_home
 
+# Drop privileges — downstream Dockerfiles can switch back to root if needed.
+RUN useradd --create-home --uid 1000 --shell /bin/sh appuser \
+    && chown -R appuser:appuser /app
+USER appuser
+
 # This base image contains all Dagster dependencies but no application code
 # The actual Dockerfile will copy code and sync the project on top of this
 
