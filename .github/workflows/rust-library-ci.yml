@@ -66,6 +66,14 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     steps:
+      # product-ci reuses _work. A leftover Cargo.toml at GITHUB_WORKSPACE root
+      # makes sibling dpk-build look nested (cargo: registry index `dpk` missing).
+      - name: Reset self-hosted workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          find "${GITHUB_WORKSPACE}" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+
       - uses: actions/checkout@v4
         if: ${{ inputs.checkout_submodules }}
         with:
@@ -119,6 +127,11 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      - name: Configure Cargo registry dpk
+        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
+        with:
+          cargo_url: ${{ inputs.cargo_url != '' && inputs.cargo_url || secrets.PRIVATE_CARGO_URL }}
+
       # make b prefers `dpk-build` on PATH. Use the checked-out tree so CI
       # `CI=true make b` is the same deliver as a sibling-checkout local run.
       - name: Use checked-out dpk-build
@@ -126,11 +139,6 @@ jobs:
           set -euo pipefail
           BIN="$(bash "${{ github.workspace }}/dpk-build/bootstrap.sh")"
           echo "$(dirname "$BIN")" >> "$GITHUB_PATH"
-
-      - name: Configure Cargo registry dpk
-        uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
-        with:
-          cargo_url: ${{ inputs.cargo_url != '' && inputs.cargo_url || secrets.PRIVATE_CARGO_URL }}
 
       - name: make b
         run: CI=true make b
@@ -148,6 +156,13 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     steps:
+      # product-ci reuses _work. Same leftover-Cargo.toml trap as the Test job.
+      - name: Reset self-hosted workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          find "${GITHUB_WORKSPACE}" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+
       # cargo package verify needs submodule files (binder-server protos).
       - uses: actions/checkout@v4
         if: ${{ inputs.checkout_submodules }}
