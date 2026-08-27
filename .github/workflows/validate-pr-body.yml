@@ -12,6 +12,9 @@ name: Validate PR Body (Reusable)
 #       labels:   ${{ toJSON(github.event.pull_request.labels.*.name) }}
 #
 # Skip for trivial PRs by adding the label: skip-pr-validation
+#
+# NEVER GitHub-hosted runners (ubuntu-latest / windows-latest / macos-latest).
+# Org billing blocks hosted jobs; callers then sit on "Expected — Waiting for status".
 
 on:
   workflow_call:
@@ -30,11 +33,16 @@ on:
         required: false
         type: string
         default: "skip-pr-validation"
+      runner:
+        description: "Self-hosted runner label (never GitHub-hosted)"
+        required: false
+        type: string
+        default: "self-hosted"
 
 jobs:
   validate:
     name: PR body — issue linkage + required sections
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     steps:
       - name: Validate
         env:

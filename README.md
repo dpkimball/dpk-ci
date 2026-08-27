@@ -23,6 +23,8 @@ Comprehensive GitHub Actions workflows that all Keepsake repos can use via `work
 - **Python package workflow**: Complete test, build, and publish pipeline for Python libraries
 - **AI module workflow**: Complete test and Docker image build pipeline for AI services
 
+**Never** `runs-on: ubuntu-latest` (or other GitHub-hosted images). Always self-hosted. See `docs/reusable-workflows.md`.
+
 ## Structure
 
 ```
