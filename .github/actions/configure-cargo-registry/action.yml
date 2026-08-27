@@ -27,8 +27,7 @@ runs:
         echo "CARGO_REGISTRIES_DPK_INDEX=${INDEX}" >> "$GITHUB_ENV"
         echo "Testing Kellnr at ${BASE}/api/v1/health ..."
         if ! curl -fsS -m 15 "${BASE}/api/v1/health" | grep -q OK; then
-          echo "Kellnr not reachable at ${BASE}/api/v1/health"
-          echo "Set repository secret PRIVATE_CARGO_URL like PRIVATE_PYPI_URL (QA NodePort, no trailing slash)"
-          exit 1
+          echo "::warning::Kellnr not reachable at ${BASE}/api/v1/health — index configured; builds using [patch.dpk] path overrides will succeed without Kellnr"
+        else
+          echo "Cargo registry dpk index configured and healthy"
         fi
-        echo "Cargo registry dpk index configured"
