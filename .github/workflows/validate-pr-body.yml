@@ -45,6 +45,7 @@ jobs:
     runs-on: ${{ inputs.runner }}
     steps:
       - name: Validate
+        shell: bash
         env:
           PR_BODY: ${{ inputs.pr_body }}
           LABELS: ${{ inputs.labels }}
