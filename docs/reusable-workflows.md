@@ -27,6 +27,14 @@ See `docs/deployment/deploy-families.md` for Python Library vs Service choice an
 
 ---
 
+## Runner policy (non-negotiable)
+
+**Never** use GitHub-hosted runners (`ubuntu-latest`, `windows-latest`, `macos-latest`, or versioned `ubuntu-*` / `windows-*` / `macos-*` images). **Always** self-hosted labels: `self-hosted`, `product-ci`, `product-ci-linux`, `product-ci-macos`, `product-ci-windows`, `ci-wait`.
+
+Hosted jobs do not start when org billing/spending limits block GitHub-hosted minutes. The caller workflow can then `startup_failure` with zero jobs, and required checks stay on **Expected — Waiting for status to be reported**.
+
+`forbid-github-hosted-runners.yml` fails dpk-ci PRs if a workflow `runs-on` uses a GitHub-hosted image.
+
 ## Overview
 
 The `dpk-ci` repository provides comprehensive reusable GitHub Actions workflows that all Keepsake repos can use via `workflow_call`. These workflows combine multiple steps (test, build, publish) into single reusable workflows, eliminating duplication and ensuring consistent CI/CD patterns across the ecosystem.
