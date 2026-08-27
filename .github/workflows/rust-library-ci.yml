@@ -1,9 +1,9 @@
 name: Rust Library CI (Reusable)
 
 # Cargo analog of test-build-publish-python-package.yml for Kellnr publish.
-# Test job: rust-toolchain (self-hosted PATH) then CI=true make b — same contract
-# as local crates (lint/test/build). Do not add a separate cargo fmt step;
-# rustfmt --check belongs in dpk-build rust lint (Python: ruff format --check).
+# Test job: rust-toolchain, bootstrap checked-out dpk-build, then CI=true make b.
+# Same contract as local crates (lint/test/build). Do not add a separate cargo fmt
+# step; rustfmt --check belongs in dpk-build rust lint (Python: ruff format --check).
 # Callers: uses this workflow @master + secrets: inherit. No per-repo publish job.
 # Index: configure-cargo-registry@master + secrets.PRIVATE_CARGO_URL
 #   (same as configure-pypi-for-uv@master + PRIVATE_PYPI_URL).
@@ -118,6 +118,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+
+      # make b prefers `dpk-build` on PATH. Use the checked-out tree so CI
+      # `CI=true make b` is the same deliver as a sibling-checkout local run.
+      - name: Use checked-out dpk-build
+        run: |
+          set -euo pipefail
+          BIN="$(bash "${{ github.workspace }}/dpk-build/bootstrap.sh")"
+          echo "$(dirname "$BIN")" >> "$GITHUB_PATH"
 
       - name: Configure Cargo registry dpk
         uses: dpkimball/dpk-ci/.github/actions/configure-cargo-registry@master
