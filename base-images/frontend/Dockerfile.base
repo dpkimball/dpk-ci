@@ -15,4 +15,8 @@ RUN npm ci
 # Install Playwright browsers (for test image)
 RUN npx playwright install --with-deps || true
 
+# Switch to the built-in non-root user shipped with the node image.
+RUN chown -R node:node /app
+USER node
+
 # This stage will be used by both production and test images
