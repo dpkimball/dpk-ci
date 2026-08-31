@@ -1,3 +1,8 @@
+---
+title: Reusable Workflows Documentation
+description: Catalog and usage guide for all dpk-ci reusable GitHub Actions workflows.
+category: development
+---
 # Reusable Workflows Documentation
 
 ## Workflow Library (spec 0040)
@@ -10,7 +15,7 @@ Workflows are organized in three tiers. Consumers call tier-2 orchestrators only
 | 2 — Orchestrators | Compose tier-1 helpers; consumers call these | `deploy-qa.yml` *(canonical)*, `deploy-qa-app-dual.yml` *(app stacks)*, `test-and-build-ai.yml` *(alias — `deploy_qa_v2: false` default)*, `test-build-publish-python-package.yml`, `security-audit-dispatch.yml` *(dispatch+wait to security-audit)* |
 | 3 — Consumer workflows | Thin `workflow_call` + project-specific inputs | each app's `ci.yml`, each app's `security-audit.yml` |
 
-```
+```text
 consumer ci.yml / update-qa-on-merge*.yml
     └── deploy-qa.yml  (tier 2 — single image)
             ├── promote-local-to-ghcr.yml  (tier 1)

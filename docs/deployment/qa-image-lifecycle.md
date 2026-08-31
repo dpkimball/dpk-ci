@@ -1,3 +1,8 @@
+---
+title: QA Image Lifecycle
+description: How Docker images flow from source change to QA environment across all service types.
+category: deployment
+---
 # QA Image Lifecycle
 
 Documents how Docker images flow from source change to QA environment across all service types. See `docs/reusable-workflows.md` for the workflow library catalog. For **which Python profile to pick** (Library vs Service) and the adoption checklist, see [deploy-families.md](deploy-families.md).
@@ -6,7 +11,7 @@ Documents how Docker images flow from source change to QA environment across all
 
 All QA deploys follow the same logical pipeline. The **service profile** determines which registry the Helm values point to and whether promote is a hard dependency for the Helm PR.
 
-```
+```text
 push to master
   └── test
   └── build → local registry (192.168.86.47:30500/{image}:sha-{sha})

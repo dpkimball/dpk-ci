@@ -27,7 +27,7 @@ Comprehensive GitHub Actions workflows that all Keepsake repos can use via `work
 
 ## Structure
 
-```
+```text
 .
 ├── .github/workflows/
 │   ├── build-base-images.yml                    # Builds and pushes base images
