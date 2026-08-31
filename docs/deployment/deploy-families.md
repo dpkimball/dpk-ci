@@ -1,3 +1,8 @@
+---
+title: Deploy families (Python-first)
+description: How product repos choose a consistent CI/CD path using Library, Service, or DualApp profiles.
+category: deployment
+---
 # Deploy families (Python-first)
 
 How product repos choose a **consistent** CI/CD path on this platform without inventing one-off pipelines.

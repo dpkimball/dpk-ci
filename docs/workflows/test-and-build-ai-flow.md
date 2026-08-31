@@ -1,3 +1,8 @@
+---
+title: Test and Build AI Workflow Flow
+description: Flow description and timing details for the test-and-build-ai.yml reusable workflow.
+category: development
+---
 # Test and Build AI Workflow Flow
 
 This document describes the flow of the `test-and-build-ai.yml` reusable workflow, including the local-first build approach (like DEV) that avoids costly GHCR push cycles during PR iteration.

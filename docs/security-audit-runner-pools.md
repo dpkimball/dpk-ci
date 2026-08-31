@@ -1,3 +1,8 @@
+---
+title: Consumer inventory — Security Audit Wait vs product-CI pools
+description: Inventory of repos and their alignment status for disjoint security-audit runner pools.
+category: architecture
+---
 # Consumer inventory: Security Audit Wait vs product-CI pools (dpk-ci#211 / #216 / #218)
 
 Canonical pattern (ALIGNED): see `codev/specs/security-audit-consumer-alignment.md`.

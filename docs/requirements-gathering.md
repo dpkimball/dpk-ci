@@ -1,3 +1,8 @@
+---
+title: Base Images Requirements and Architecture
+description: Base-image strategy and shared GitHub workflow model for the Keepsake ecosystem.
+category: architecture
+---
 # Base Images Requirements and Architecture
 
 ## Purpose
@@ -81,14 +86,14 @@ Example names:
 
 This repo will manage base images and shared workflows for:
 
-### **Python Services**
+## **Python Services**
 
-#### **FastAPI Services**
+### **FastAPI Services**
 - `keepsake` (main backend)
 - `dpk-dashboard` (dashboard backend)
 - `dpk-agent` (LangGraph + FastAPI)
 
-#### **Dagster Services**
+### **Dagster Services**
 - **Story-Runner Dagster Jobs** (all pipelines):
   - `text-decipher` (text processing pipeline)
   - `image-decipher` (image processing pipeline)
@@ -100,16 +105,16 @@ This repo will manage base images and shared workflows for:
   - `image-ai`, `audio-ai`, `video-ai`, `text-ai` (AI pipeline services)
   - Any additional Dagster orchestrators
 
-#### **Other Python Microservices**
+### **Other Python Microservices**
 - Any future Python services in the Keepsake ecosystem
 
-### **Rust**
+## **Rust**
 - Not included at this time  
 - Can be added later if multiple Rust services appear  
 
 **Rationale**: Rust builds are fast and isolated today; no shared base layer needed yet.
 
-### **Scope Principle**
+## **Scope Principle**
 **All base images for the entire project are managed here.** This ensures:
 - Consistent build environments across all services
 - Centralized dependency management
@@ -120,22 +125,22 @@ This repo will manage base images and shared workflows for:
 
 # 3. Dependency Management
 
-### Base Images
+## Base Images
 - Include all **public** dependencies (FastAPI, Dagster, pydantic, uvicorn, etc.)
 - Exclude anything requiring **private PyPI** (`keepsake-services`, internal wheels)
 
-### App Images
+## App Images
 - Install private dependencies  
 - Use the self‑hosted runner’s access to private PyPI  
 
-### Optional Future
+## Optional Future
 - A “base-with-services” layer if private deps become stable and frequently reused  
 
 ---
 
 # 4. Build Infrastructure
 
-### Base Images (Layer 1)
+## Base Images (Layer 1)
 - Built on **GitHub‑hosted runners**
 - Needs no secrets or private package access  
 - Fast and cheap  
@@ -146,7 +151,7 @@ This repo will manage base images and shared workflows for:
   - Weekly cron for security patches
   - Manual rebuild
 
-### App + Test Images (Layers 2 & 3)
+## App + Test Images (Layers 2 & 3)
 - Built on **self‑hosted runners**
 - Required for private PyPI  
 - Can leverage local Docker caching to further reduce build times  
@@ -155,14 +160,14 @@ This repo will manage base images and shared workflows for:
 
 # 5. Versioning and Tagging Strategy
 
-### Tags for Base Images
+## Tags for Base Images
 - `latest`
 - `sha-{commit}`
 - Dependency hash:
   - `pyproject-sha256-{hash}`
   - For Dagster: `requirements-sha256-{hash}`
 
-### Why dependency hashes?
+## Why dependency hashes?
 - Guarantees deterministic builds  
 - Enables app images to explicitly pin base versions  
 - Prevents unnecessary rebuilds  
@@ -182,10 +187,10 @@ Application repos will:
    - Private dependency versions change
    - Base image tag changes  
 
-### Reusable Workflows Available
+## Reusable Workflows Available
 All repos can call comprehensive workflows from `dpk-ci/.github/workflows/`:
 
-#### **Python Package Workflow** (for libraries like `dpk-client`, `keepsake-services`)
+### **Python Package Workflow** (for libraries like `dpk-client`, `keepsake-services`)
 - `test-build-publish-python-package.yml` - Comprehensive workflow that combines:
   - Testing with matrix Python versions
   - Coverage generation and Codecov upload
@@ -193,7 +198,7 @@ All repos can call comprehensive workflows from `dpk-ci/.github/workflows/`:
   - Building wheels and source distributions
   - Publishing to private PyPI
 
-#### **AI Module Workflow** (for AI services like `image-ai`, `audio-ai`, `video-ai`, `text-ai`)
+### **AI Module Workflow** (for AI services like `image-ai`, `audio-ai`, `video-ai`, `text-ai`)
 - `test-and-build-ai.yml` - Comprehensive workflow that combines:
   - Testing with pytest
   - Coverage generation
@@ -201,13 +206,13 @@ All repos can call comprehensive workflows from `dpk-ci/.github/workflows/`:
   - Image pushing to GHCR with PR tags
   - Optimized PR image reuse on merge
 
-#### **Future Workflows**
+### **Future Workflows**
 - `deploy-k8s.yml` - Deploy to Kubernetes using Helm
 - `security-scan.yml` - Scan images for vulnerabilities
 
 See `docs/reusable-workflows.md` for complete usage documentation.
 
-### Behavior if base image doesn't exist
+## Behavior if base image doesn't exist
 - Workflows will validate existence  
 - Fallback: rebuild base image automatically or fail with clear diagnostics  
 
@@ -215,18 +220,18 @@ See `docs/reusable-workflows.md` for complete usage documentation.
 
 # 7. Rebuild Triggers Summary
 
-### Base Image Rebuilds When:
+## Base Image Rebuilds When:
 - Public dependency files change  
 - Base Dockerfile changes  
 - Weekly scheduled patch rebuild  
 - Manual request  
 
-### App Image Rebuilds When:
+## App Image Rebuilds When:
 - Application code changes  
 - Private dependency wheels change  
 - Base image tag changes  
 
-### Test Image Rebuilds When:
+## Test Image Rebuilds When:
 - Tests change  
 - App image tag changes  
 
@@ -236,13 +241,13 @@ See `docs/reusable-workflows.md` for complete usage documentation.
 
 This repo provides:
 
-### For all Keepsake Python repos
+## For all Keepsake Python repos
 - Shared base images  
 - Shared CI workflows  
 - Consistent image versioning  
 - Deterministic build pipelines  
 
-### Repos currently expected to use these bases
+## Repos currently expected to use these bases
 - `keepsake` (main FastAPI backend)
 - `dpk-dashboard` (dashboard FastAPI backend)
 - `dpk-agent` (LangGraph + FastAPI)
@@ -250,7 +255,7 @@ This repo provides:
 - Future Dagster repos (image‑ai, audio‑ai, video‑ai, text‑ai)
 - Any other Python microservices in the Keepsake ecosystem
 
-### Future-ready
+## Future-ready
 The system supports:
 - Additional Python microservices  
 - Additional Dagster services  
@@ -273,16 +278,16 @@ Local base images **should not** be pushed to GHCR unless explicitly testing QA 
 
 # 10. Performance Targets
 
-### Base Image Build Time
+## Base Image Build Time
 - Target: **< 2 minutes** on GitHub-hosted runners
 
-### App Image Build Time
+## App Image Build Time
 - Target: **< 45 seconds** due to dependency cache reuse
 
-### Test Image Build Time
+## Test Image Build Time
 - Target: **< 20 seconds** on top of App image
 
-### Benefit Goal
+## Benefit Goal
 - Reduce end‑to‑end CI pipeline time by **60–80%**
 
 ---
