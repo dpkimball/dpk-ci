@@ -360,6 +360,8 @@ jobs:
             PIP_EXTRA_INDEX_URL=${{ env.PIP_EXTRA_INDEX_URL }}
             UV_INDEX_URL=${{ env.UV_INDEX_URL }}
             UV_EXTRA_INDEX_URL=${{ env.UV_EXTRA_INDEX_URL }}
+          secrets: |
+            github_token=${{ secrets.PAT_WORKFLOWGITACTION }}
 
       - name: Build & push frontend image
         uses: docker/build-push-action@v6
