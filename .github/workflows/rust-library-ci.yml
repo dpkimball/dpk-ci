@@ -33,6 +33,15 @@ on:
         required: false
         type: string
         default: ''
+      path_dep_repo_3:
+        required: false
+        type: string
+        default: ''
+      path_dep_repo_3_ref:
+        description: "git ref for path_dep_repo_3 (empty = default branch)"
+        required: false
+        type: string
+        default: ''
       checkout_submodules:
         required: false
         type: boolean
@@ -114,6 +123,21 @@ jobs:
           repository: ${{ github.repository_owner }}/${{ inputs.path_dep_repo_2 }}
           path: ${{ inputs.path_dep_repo_2 }}
           ref: ${{ inputs.path_dep_repo_2_ref }}
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - if: inputs.path_dep_repo_3 != '' && inputs.path_dep_repo_3_ref == ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/${{ inputs.path_dep_repo_3 }}
+          path: ${{ inputs.path_dep_repo_3 }}
+          token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
+
+      - if: inputs.path_dep_repo_3 != '' && inputs.path_dep_repo_3_ref != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/${{ inputs.path_dep_repo_3 }}
+          path: ${{ inputs.path_dep_repo_3 }}
+          ref: ${{ inputs.path_dep_repo_3_ref }}
           token: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - uses: actions/checkout@v4
