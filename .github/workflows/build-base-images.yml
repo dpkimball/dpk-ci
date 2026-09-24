@@ -115,9 +115,9 @@ jobs:
           images: ${{ env.IMAGE_REPO_FASTAPI_BASE }}
           tags: |
             type=sha,format=short,prefix=sha-
-            type=raw,value=py312,enable=true
+            type=raw,value=py314,enable=true
             type=raw,value=deps-${{ steps.version_tags.outputs.hash }},enable=true
-            type=raw,value=py312-deps-${{ steps.version_tags.outputs.hash }},enable=true
+            type=raw,value=py314-deps-${{ steps.version_tags.outputs.hash }},enable=true
             type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' }}
             type=raw,value=pr-${{ github.event.pull_request.number }}-${{ github.sha }},enable=${{ github.event_name == 'pull_request' }}
 
@@ -128,7 +128,7 @@ jobs:
           context: ./base-images/fastapi
           file: ./base-images/fastapi/Dockerfile.base
           build-args: |
-            PYTHON_VERSION=3.12
+            PYTHON_VERSION=3.14
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
