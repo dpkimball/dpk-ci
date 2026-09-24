@@ -28,7 +28,7 @@ on:
 
 jobs:
   ci:
-    uses: dpkimball/dpk-ci/.github/workflows/rust-library-ci.yml@${{ github.workflow_sha }}
+    uses: dpkimball/dpk-ci/.github/workflows/rust-library-ci.yml@master
     with:
       project_name: ${{ inputs.project_name }}
       run_publish: ${{ inputs.run_publish }}
