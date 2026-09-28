@@ -8,8 +8,11 @@
 ARG PYTHON_VERSION=3.14
 FROM python:${PYTHON_VERSION}-slim
 
-# Install required system dependencies for Mediapipe & OpenCV
+# Install required system dependencies for Mediapipe & OpenCV, plus build tools
+# needed to compile grpcio-tools from source (no cp314 pre-built wheels exist).
 RUN apt-get update && apt-get install -y \
+    gcc \
+    g++ \
     libgl1-mesa-dri \
     libglib2.0-0 \
     libgtk2.0-dev \
