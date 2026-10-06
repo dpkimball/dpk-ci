@@ -31,7 +31,11 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-http>=1.24.0",
     "opentelemetry-instrumentation-fastapi>=0.45b0",
     "opentelemetry-instrumentation-sqlalchemy>=0.45b0",
-    "opentelemetry-instrumentation-httpx>=0.45b0"
+    "opentelemetry-instrumentation-httpx>=0.45b0",
+    # gRPC — compiled from source; baking into base avoids ~25min compile on every app build.
+    # Pin to match foreman's exact grpcio==1.73.1 so the app layer skips recompile.
+    "grpcio==1.73.1",
+    "grpcio-tools==1.73.1"
 ]
 
 [tool.uv]
