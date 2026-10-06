@@ -1,0 +1,115 @@
+name: PR cross-repo crate dependents
+
+# Comment when a pull request touches a crate that another indexed repo depends on.
+# Read-only against binder-ai-serve. Does not index or write bindb.
+#
+# Caller (push is not enough — this needs the pull request file list):
+#
+#   on:
+#     pull_request:
+#   jobs:
+#     federation-impact:
+#       uses: dpkimball/dpk-ci/.github/workflows/federation-impact-pr.yml@master
+#       secrets: inherit
+#       with:
+#         repo_name: codeintel
+#
+# Secret BINDER_AI_URL is the binder-ai-serve base URL, no trailing path.
+# repo_name is the codeintel store name. It defaults to the GitHub repo name.
+
+on:
+  workflow_call:
+    inputs:
+      repo_name:
+        description: codeintel repository name (seed name). Defaults to the GitHub repo name.
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  comment:
+    runs-on: self-hosted
+    steps:
+      - name: Comment when another repo depends on a changed crate
+        env:
+          BINDER_AI_URL: ${{ secrets.BINDER_AI_URL }}
+          REPO_NAME: ${{ inputs.repo_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          if [ -z "${PR_NUMBER}" ] || [ "${PR_NUMBER}" = "null" ]; then
+            echo "federation-impact-pr must be called from a pull_request workflow" >&2
+            exit 1
+          fi
+          if [ -z "${BINDER_AI_URL}" ]; then
+            echo "BINDER_AI_URL secret is empty" >&2
+            exit 1
+          fi
+          if [ -z "${REPO_NAME}" ]; then
+            REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          fi
+          export PATH="${HOME}/.local/bin:${PATH}"
+          python3 - << 'PY'
+          import json, os, urllib.request, subprocess, textwrap
+          repo = os.environ["GITHUB_REPOSITORY"]
+          pr = os.environ["PR_NUMBER"]
+          name = os.environ["REPO_NAME"]
+          base = os.environ["BINDER_AI_URL"].rstrip("/")
+          files = subprocess.check_output(
+              ["gh", "api", "--paginate", f"repos/{repo}/pulls/{pr}/files", "--jq", ".[].filename"],
+              text=True,
+          ).splitlines()
+          files = [p for p in files if p]
+          marker = "<!-- codeintel-federation-impact -->"
+          if not files:
+              body = None
+              dependents = []
+          else:
+              payload = json.dumps({"repo": name, "paths": files}).encode()
+              req = urllib.request.Request(
+                  f"{base}/federation/impact",
+                  data=payload,
+                  headers={"Content-Type": "application/json"},
+                  method="POST",
+              )
+              with urllib.request.urlopen(req, timeout=120) as resp:
+                  report = json.load(resp)
+              dependents = report.get("dependents") or []
+              if dependents:
+                  rows = "\n".join(
+                      f"| {d.get('repo','')} | {d.get('name','')} |" for d in dependents
+                  )
+                  body = textwrap.dedent(f"""\
+                  {marker}
+                  This pull request touches a crate that other repositories depend on.
+
+                  | Repo | Crate |
+                  |------|-------|
+                  {rows}
+
+                  Crate-name match from the last bindb index. A function call in another repository is not detected.
+                  """)
+              else:
+                  body = None
+          comments = subprocess.check_output(
+              ["gh", "api", "--paginate", f"repos/{repo}/issues/{pr}/comments", "--jq", f'.[] | select(.body | contains("{marker}")) | .id'],
+              text=True,
+          ).split()
+          existing = comments[0] if comments else ""
+          if body is None:
+              if existing:
+                  body = f"{marker}\nNo other indexed repository depends on a crate changed in this pull request."
+              else:
+                  print("no cross-repo crate dependents")
+                  raise SystemExit(0)
+          if existing:
+              subprocess.check_call(["gh", "api", "-X", "PATCH", f"repos/{repo}/issues/comments/{existing}", "-f", f"body={body}"])
+          else:
+              subprocess.check_call(["gh", "pr", "comment", pr, "--body", body])
+          print(f"dependents={len(dependents)}")
+          PY
