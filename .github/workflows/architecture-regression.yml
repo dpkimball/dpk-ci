@@ -1,0 +1,126 @@
+name: Architecture regression (Reusable)
+
+# Tier-2 orchestrator. Builds a pinned trusted CodeIntel analyzer and compares
+# the caller repository. Fork pull requests skip this job before product-ci is
+# scheduled. Callers cannot choose the analyzer revision.
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: Repository name recorded in the report
+        required: true
+        type: string
+      mode:
+        description: report or enforce
+        required: false
+        type: string
+        default: report
+      peers:
+        description: Newline-separated name=path peer checkouts
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: product-ci
+    steps:
+      - name: Reset self-hosted workspace
+        shell: bash
+        run: find "${GITHUB_WORKSPACE}" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+
+      - name: Checkout caller
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          path: caller
+
+      - name: Fetch caller comparison history
+        working-directory: caller
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            git fetch --no-tags origin "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"
+          elif [[ "${{ github.event_name }}" == "push" && "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]]; then
+            git fetch --no-tags origin "${{ github.event.before }}" "${{ github.sha }}"
+          fi
+
+      - name: Checkout trusted CodeIntel analyzer
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: dpkimball/codeintel
+          ref: ca70f55a71f469f1a8a270673b920c78f1b1a1d0
+          path: codeintel
+          persist-credentials: false
+
+      - name: Checkout bindb
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: dpkimball/bindb
+          ref: 40730ea18571f2e1ba8cc9e9c7be635a33351a37
+          path: bindb
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+
+      - name: Build trusted analyzer
+        working-directory: codeintel
+        run: cargo build --locked --release
+
+      - name: Prepare baseline directory
+        run: mkdir -p "${{ runner.temp }}/codeintel-regression-baselines"
+
+      - name: Resolve default-branch tip
+        id: tip
+        working-directory: caller
+        run: |
+          set -euo pipefail
+          branch="$(python3 -c 'import json,os; print(json.load(open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8"))["repository"]["default_branch"])')"
+          tip="$(git ls-remote origin "refs/heads/${branch}" | awk '{print $1}')"
+          if [[ -z "$tip" ]]; then
+            echo "default-branch tip lookup failed" >&2
+            exit 1
+          fi
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          echo "sha=$tip" >> "$GITHUB_OUTPUT"
+
+      - name: Restore tip baseline object
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/codeintel-regression-baselines
+          key: architecture-regression-baseline-${{ inputs.name }}-${{ steps.tip.outputs.branch }}-${{ steps.tip.outputs.sha }}-${{ github.run_id }}
+          restore-keys: |
+            architecture-regression-baseline-${{ inputs.name }}-${{ steps.tip.outputs.branch }}-${{ steps.tip.outputs.sha }}-
+
+      - name: Compare architecture findings
+        uses: ./codeintel
+        with:
+          repo: caller
+          name: ${{ inputs.name }}
+          mode: ${{ inputs.mode }}
+          peers: ${{ inputs.peers }}
+          baseline-dir: ${{ runner.temp }}/codeintel-regression-baselines
+          analyzer-provenance: trusted_default_branch
+          codeintel-bin: codeintel/target/release/codeintel
+
+      - name: Read promotion result
+        id: promotion
+        run: |
+          set -euo pipefail
+          python3 - "${{ runner.temp }}/architecture-regression-report.json" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, sys
+          report = json.load(open(sys.argv[1], encoding="utf-8"))
+          print("promoted=" + ("true" if report.get("promotion") == "promoted" else "false"))
+          PY
+
+      - name: Save successful tip promotion
+        if: steps.promotion.outputs.promoted == 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/codeintel-regression-baselines
+          key: architecture-regression-baseline-${{ inputs.name }}-${{ steps.tip.outputs.branch }}-${{ steps.tip.outputs.sha }}-${{ github.run_id }}

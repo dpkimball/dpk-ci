@@ -490,6 +490,30 @@ See `codev/specs/binder-desktop-release-ci.md` and issue #224.
 
 ---
 
+### Architecture regression
+
+Tier-2 reusable workflow: `.github/workflows/architecture-regression.yml`.
+
+Checks out the caller with full history, builds the pinned trusted CodeIntel analyzer `ca70f55a71f469f1a8a270673b920c78f1b1a1d0` with the same bindb pin as CodeIntel CI (`40730ea18571f2e1ba8cc9e9c7be635a33351a37`), and invokes the composite action. Callers cannot select the analyzer revision. Default mode is `report`. `enforce` uses the trusted analyzer only. Baseline restore uses the fresh default-branch tip key. Only a successful promotion is saved.
+
+The reusable job skips fork `pull_request` events before `product-ci` is scheduled. Callers must use the same gate.
+
+```yaml
+jobs:
+  architecture-regression:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    uses: dpkimball/dpk-ci/.github/workflows/architecture-regression.yml@master
+    with:
+      name: foreman
+      mode: report
+```
+
+Inputs:
+
+- `name` (required): repository name recorded in the report
+- `mode`: `report` or `enforce` (default `report`)
+- `peers`: newline-separated `name=path` peer checkouts
+
 ## Future Workflows
 
 Additional reusable workflows planned:
