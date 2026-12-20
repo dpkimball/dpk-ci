@@ -1,0 +1,106 @@
+name: Architecture regression (Reusable)
+
+# Tier-2 orchestrator. Builds a trusted CodeIntel analyzer and compares the
+# caller repository. Private callers must not attach this workflow to untrusted
+# pull_request events from forks: the job runs on product-ci.
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: Repository name recorded in the report
+        required: true
+        type: string
+      mode:
+        description: report or enforce
+        required: false
+        type: string
+        default: report
+      analyzer_ref:
+        description: Trusted CodeIntel revision used to build the analyzer
+        required: false
+        type: string
+        default: 3892f163ca5c6d99a39f759b3215438e4a1b98f7
+      peers:
+        description: Newline-separated name=path peer checkouts
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: [self-hosted, product-ci]
+    steps:
+      - name: Reset self-hosted workspace
+        shell: bash
+        run: find "${GITHUB_WORKSPACE}" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+
+      - name: Checkout caller
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          path: caller
+
+      - name: Fetch caller comparison history
+        working-directory: caller
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            git fetch --no-tags origin "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"
+          elif [[ "${{ github.event_name }}" == "push" && "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]]; then
+            git fetch --no-tags origin "${{ github.event.before }}" "${{ github.sha }}"
+          fi
+
+      - name: Checkout trusted CodeIntel analyzer
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: dpkimball/codeintel
+          ref: ${{ inputs.analyzer_ref }}
+          path: codeintel
+          persist-credentials: false
+
+      - name: Checkout bindb
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: dpkimball/bindb
+          ref: 40730ea18571f2e1ba8cc9e9c7be635a33351a37
+          path: bindb
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+
+      - name: Build trusted analyzer
+        working-directory: codeintel
+        run: cargo build --locked --release
+
+      - name: Prepare baseline directory
+        run: mkdir -p "${{ runner.temp }}/codeintel-regression-baselines"
+
+      - name: Restore immutable baseline objects
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/codeintel-regression-baselines
+          key: architecture-regression-baseline-${{ inputs.name }}-${{ github.sha }}-${{ github.run_id }}
+          restore-keys: |
+            architecture-regression-baseline-${{ inputs.name }}-
+
+      - name: Compare architecture findings
+        uses: ./codeintel
+        with:
+          repo: caller
+          name: ${{ inputs.name }}
+          mode: ${{ inputs.mode }}
+          peers: ${{ inputs.peers }}
+          baseline-dir: ${{ runner.temp }}/codeintel-regression-baselines
+          analyzer-provenance: trusted_default_branch
+          codeintel-bin: codeintel/target/release/codeintel
+
+      - name: Save new immutable baseline object
+        if: github.event_name == 'push'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/codeintel-regression-baselines
+          key: architecture-regression-baseline-${{ inputs.name }}-${{ github.sha }}-${{ github.run_id }}
