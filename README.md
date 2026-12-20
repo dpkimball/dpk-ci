@@ -216,9 +216,9 @@ Reusable workflows that need private PyPI access require:
 - `PRIVATE_PYPI_URL`: URL for private PyPI server
 - `PRIVATE_PYPI_USERNAME`: Username for private PyPI
 - `PRIVATE_PYPI_PASSWORD`: Password for private PyPI
-- `PAT_WORKFLOWGITACTION`: PAT for GHCR login, cross-repo checkout, and other automation (not infra PR author)
+- `PAT_WORKFLOWGITACTION`: PAT for GHCR login, cross-repo checkout, and other automation (not infra PR author). Rust binary image pushes (`build-rust-binary-image.yml`) log in as `github.repository_owner` with this PAT, matching `deploy-qa.yml` and `promote-local-to-ghcr.yml`.
 - `PAT_INFRA_PR`: PAT for automated **dpk-infra** Helm PRs only. Must belong to the agent/automation GitHub account, not a personal account token (PR author follows the token owner).
-- `GITHUB_TOKEN`: Automatically provided (for pushing to GHCR)
+- `GITHUB_TOKEN`: Automatically provided. Used as the GHCR login fallback only when `PAT_WORKFLOWGITACTION` is unset.
 
 Set `PAT_INFRA_PR` at the **organization** level (or on each consumer repo that uses `deploy-qa` / `secrets: inherit`) with `repo` + `pull_requests: write` on `dpk-infra`.
 

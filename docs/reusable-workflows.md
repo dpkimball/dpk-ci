@@ -490,6 +490,29 @@ See `codev/specs/binder-desktop-release-ci.md` and issue #224.
 
 ---
 
+### `build-rust-binary-image.yml`
+
+Reusable workflow that builds a Rust binary Docker image and, on non-PR events, pushes `ghcr.io/{owner}/{image}:latest` and `:{sha}`.
+
+```yaml
+jobs:
+  docker:
+    uses: dpkimball/dpk-ci/.github/workflows/build-rust-binary-image.yml@master
+    with:
+      project_name: app-registry
+      image_name: app-registry
+      runner: product-ci
+    secrets: inherit
+```
+
+**Secrets:**
+- `PAT_WORKFLOWGITACTION` (required for GHCR push): package-owner PAT. Login uses `username: github.repository_owner`, matching `deploy-qa.yml` and `promote-local-to-ghcr.yml`. Falls back to `github.token` only when the PAT is unset.
+- `PRIVATE_CARGO_URL` (required when `needs_kellnr: true`)
+
+Callers must grant `packages: write` and pass `secrets: inherit` (or pass `PAT_WORKFLOWGITACTION` explicitly).
+
+---
+
 ### Architecture regression
 
 Tier-2 reusable workflow: `.github/workflows/architecture-regression.yml`.

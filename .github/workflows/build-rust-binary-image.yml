@@ -138,8 +138,10 @@ jobs:
         if: github.event_name != 'pull_request'
         with:
           registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          # PAT_WORKFLOWGITACTION is the package owner PAT — must match owner, not actor
+          # (same GHCR login as deploy-qa.yml / promote-local-to-ghcr.yml).
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.PAT_WORKFLOWGITACTION || github.token }}
 
       - uses: docker/setup-buildx-action@v3
 
