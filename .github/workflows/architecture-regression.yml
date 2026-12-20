@@ -1,8 +1,8 @@
 name: Architecture regression (Reusable)
 
-# Tier-2 orchestrator. Builds a trusted CodeIntel analyzer and compares the
-# caller repository. Private callers must not attach this workflow to untrusted
-# pull_request events from forks: the job runs on product-ci.
+# Tier-2 orchestrator. Builds a pinned trusted CodeIntel analyzer and compares
+# the caller repository. Fork pull requests skip this job before product-ci is
+# scheduled. Callers cannot choose the analyzer revision.
 on:
   workflow_call:
     inputs:
@@ -15,11 +15,6 @@ on:
         required: false
         type: string
         default: report
-      analyzer_ref:
-        description: Trusted CodeIntel revision used to build the analyzer
-        required: false
-        type: string
-        default: 3892f163ca5c6d99a39f759b3215438e4a1b98f7
       peers:
         description: Newline-separated name=path peer checkouts
         required: false
@@ -31,7 +26,8 @@ permissions:
 
 jobs:
   compare:
-    runs-on: [self-hosted, product-ci]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: product-ci
     steps:
       - name: Reset self-hosted workspace
         shell: bash
@@ -57,7 +53,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: dpkimball/codeintel
-          ref: ${{ inputs.analyzer_ref }}
+          ref: 3892f163ca5c6d99a39f759b3215438e4a1b98f7
           path: codeintel
           persist-credentials: false
 
@@ -79,13 +75,27 @@ jobs:
       - name: Prepare baseline directory
         run: mkdir -p "${{ runner.temp }}/codeintel-regression-baselines"
 
-      - name: Restore immutable baseline objects
+      - name: Resolve default-branch tip
+        id: tip
+        working-directory: caller
+        run: |
+          set -euo pipefail
+          branch="$(python3 -c 'import json,os; print(json.load(open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8"))["repository"]["default_branch"])')"
+          tip="$(git ls-remote origin "refs/heads/${branch}" | awk '{print $1}')"
+          if [[ -z "$tip" ]]; then
+            echo "default-branch tip lookup failed" >&2
+            exit 1
+          fi
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          echo "sha=$tip" >> "$GITHUB_OUTPUT"
+
+      - name: Restore tip baseline object
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/codeintel-regression-baselines
-          key: architecture-regression-baseline-${{ inputs.name }}-${{ github.sha }}-${{ github.run_id }}
+          key: architecture-regression-baseline-${{ inputs.name }}-${{ steps.tip.outputs.branch }}-${{ steps.tip.outputs.sha }}-${{ github.run_id }}
           restore-keys: |
-            architecture-regression-baseline-${{ inputs.name }}-
+            architecture-regression-baseline-${{ inputs.name }}-${{ steps.tip.outputs.branch }}-${{ steps.tip.outputs.sha }}-
 
       - name: Compare architecture findings
         uses: ./codeintel
@@ -98,9 +108,19 @@ jobs:
           analyzer-provenance: trusted_default_branch
           codeintel-bin: codeintel/target/release/codeintel
 
-      - name: Save new immutable baseline object
-        if: github.event_name == 'push'
+      - name: Read promotion result
+        id: promotion
+        run: |
+          set -euo pipefail
+          python3 - "${{ runner.temp }}/architecture-regression-report.json" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, sys
+          report = json.load(open(sys.argv[1], encoding="utf-8"))
+          print("promoted=" + ("true" if report.get("promotion") == "promoted" else "false"))
+          PY
+
+      - name: Save successful tip promotion
+        if: steps.promotion.outputs.promoted == 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/codeintel-regression-baselines
-          key: architecture-regression-baseline-${{ inputs.name }}-${{ github.sha }}-${{ github.run_id }}
+          key: architecture-regression-baseline-${{ inputs.name }}-${{ steps.tip.outputs.branch }}-${{ steps.tip.outputs.sha }}-${{ github.run_id }}
