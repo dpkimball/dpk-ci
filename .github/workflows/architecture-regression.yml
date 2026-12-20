@@ -53,7 +53,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: dpkimball/codeintel
-          ref: 3892f163ca5c6d99a39f759b3215438e4a1b98f7
+          ref: ca70f55a71f469f1a8a270673b920c78f1b1a1d0
           path: codeintel
           persist-credentials: false
 
