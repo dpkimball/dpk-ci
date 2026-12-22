@@ -451,7 +451,7 @@ Full workspace CI on self-hosted `product-ci-linux`: `cargo fmt --check`, `CI=tr
 
 #### `binder-ci-matrix.yml`
 
-Multi-OS `binder-app` build/test (`fail-fast: false`). Does **not** produce installers. Call alongside `binder-ci.yml`.
+Multi-OS headless `binder-app` build/test (`fail-fast: false`). Linux installs `libgtk-3-dev` only. Does **not** produce installers. Call alongside `binder-ci.yml`.
 
 | Cell | Runner | Target |
 |------|--------|--------|
@@ -473,7 +473,7 @@ jobs:
 
 #### `binder-desktop-release.yml`
 
-Tag / `workflow_dispatch` packaging: DMG + portable Windows `.exe` + AppImage, smoke (start → healthy → CI kill), then draft→publish Release with `SHA256SUMS` + `build-manifest.json`.
+GPUI desktop packages are retired. The reusable workflow keeps the historical `workflow_call` inputs (`version`, `binder_ref`, `dpk_ci_sha`, `binder_cloud_desktop_api_url`) and secrets (`PAT_WORKFLOWGITACTION`, `BINDER_DESKTOP_RELEASE_TOKEN`), then fails closed on `product-ci-linux` with: `GPUI desktop packages are retired; Binder UI is the local website.`
 
 **Required input:** `dpk_ci_sha` — git SHA of the dpk-ci revision that contains the workflow file being executed (must match the `@sha` / pin used in `uses:`).
 
@@ -486,7 +486,7 @@ jobs:
     secrets: inherit
 ```
 
-See `codev/specs/binder-desktop-release-ci.md` and issue #224.
+See binder-desktop#223 and dpk-ci#327.
 
 ---
 
