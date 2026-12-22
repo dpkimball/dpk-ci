@@ -3,7 +3,7 @@ name: Binder CI Matrix (Reusable)
 # Multi-OS build/test for binder-app.
 # Complements binder-ci.yml (product-ci-linux full make b + boundary-check).
 # Linux: QA product-ci-linux. macOS: DPK-Studio product-ci-macos. Windows: product-ci-windows.
-# Do not upload DMG/EXE here — that is binder-desktop-release.yml.
+# Do not upload GPUI desktop packages here. Binder product UI is the local website.
 
 on:
   workflow_call:
