@@ -3,7 +3,7 @@ name: Binder CI Matrix (Reusable)
 # Multi-OS build/test for binder-app.
 # Complements binder-ci.yml (product-ci-linux full make b + boundary-check).
 # Linux: QA product-ci-linux. macOS: DPK-Studio product-ci-macos. Windows: product-ci-windows.
-# Do not upload DMG/EXE here — that is binder-desktop-release.yml.
+# Do not upload GPUI desktop packages here. Binder product UI is the local website.
 
 on:
   workflow_call:
@@ -96,21 +96,14 @@ jobs:
         shell: bash
         run: bash ci/install-plugins.sh
 
-      # GPUI/blade need XCB + xkbcommon; binder-platform's rfd (gtk3) needs libgtk-3-dev.
-      # product-ci already has these; skip apt when present (QA sudo is often unavailable).
+      # Headless binder-app still pulls binder-platform's rfd (gtk3).
+      # product-ci already has this; skip apt when present (QA sudo is often unavailable).
       - name: Install Linux GUI link deps
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
           pkgs=(
-            libxcb1-dev
-            libxcb-xkb-dev
-            libxcb-render0-dev
-            libxcb-shape0-dev
-            libxcb-xfixes0-dev
-            libxkbcommon-dev
-            libxkbcommon-x11-dev
             libgtk-3-dev
           )
           need=()
